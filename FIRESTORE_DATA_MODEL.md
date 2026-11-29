@@ -26,11 +26,11 @@ users/{uid}
 
 Path: `users/{uid}/profile/main`
 
-Created on first owner sign-in if missing via a Firestore `runTransaction` (read inside the transaction and create only when the document does not exist; on `permission-denied` or an aborted transaction, re-read once). Theme preference stays in `localStorage` (to prevent theme flash on load), and no email address or other personal data is stored in Firestore. A Settings UI to edit `timeZone` comes in a later phase.
+Created on first owner sign-in if missing via `ensureProfile`: reads `getDoc` first, and only when missing starts a Firestore `runTransaction` (re-reading inside the transaction, writing only when still missing, and retrying the transaction once on `permission-denied` or `aborted` without overwriting existing valid or invalid profiles). Theme preference stays in `localStorage` (to prevent theme flash on load), and no email address or other personal data is stored in Firestore. In Phase 5, Settings displays the stored `timeZone` read-only (`"Changing your time zone is not available yet."`), while app date keys continue using `DEFAULT_TIME_ZONE` (`Asia/Kolkata`); editing `timeZone` comes in a later phase.
 
 Allowed fields (`firestore.rules` rejects extra keys and validates `schemaVersion == 1`):
 - `schemaVersion`: number (`1`)
-- `timeZone`: string (non-empty IANA time-zone identifier, `1–64` chars in `firestore.rules`, default `Asia/Kolkata`)
+- `timeZone`: string (non-empty IANA time-zone identifier, `1–64` chars in `firestore.rules`; app-side `isValidIanaTimeZone` enforces capitalized segments/`UTC` and `Intl.DateTimeFormat` support, default `Asia/Kolkata`)
 - `createdAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, immutable after creation; audit only)
 - `updatedAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`; audit only)
 
@@ -40,7 +40,7 @@ Path: `users/{uid}/habits/{habitId}`
 
 Habit IDs are generated client-side via Firestore `doc(collection(...)).id` (no network call) and passed into the domain `createHabit` function. The stored Firestore document does **not** contain an `id` field; the service sets `id` from `docSnap.id` on read, and `firestore.rules` allowed keys do not include `id`. Each create or edit writes the entire habit document atomically with `setDoc` (since `versions` lives inside the document). Habits are never deleted by the app (`firestore.rules` denies deletion; test cleanup during development happens via the Firebase Console).
 
-When loaded once via `getDocs`, valid habits are sorted by `createdAt` ascending with ties broken by `id`. Malformed habit documents are not silently hidden or failed across the whole list, and the app never overwrites or auto-fixes them: valid habits still load, accompanied by a persistent neutral notice (`"N saved habit(s) couldn't be read and are hidden"`) listing document IDs only. A maximum of `100` habits per user (active plus archived) is enforced in pure store logic (`createHabitInList`); because Firestore rules cannot count documents, this cap is app-side only.
+When loaded once via `getDocs`, valid habits are sorted by `createdAt` ascending with ties broken by `id`. Malformed habit documents are not silently hidden or failed across the whole list, and the app never overwrites or auto-fixes them: valid habits still load, accompanied by a persistent neutral notice (`"1 saved habit couldn't be read and is hidden."` / `"N saved habits couldn't be read and are hidden."`) listing document IDs only. A maximum of `100` habits per user (active plus archived) is enforced in pure store logic (`createHabitInList`); because Firestore rules cannot count documents, this cap is app-side only.
 
 Allowed fields (`firestore.rules` rejects extra keys, mirrors `HABIT_FIELD_LIMITS` bounds, and validates `schemaVersion == 1`):
 - `schemaVersion`: number (`1`)

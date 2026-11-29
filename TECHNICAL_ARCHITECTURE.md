@@ -36,7 +36,7 @@ Do not treat frontend route protection as database security. Firestore Security 
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
-At the start of Phase 5, check whether a newer `firebase` `13.x` patch resolves the `@grpc/grpc-js` advisory (`npm audit --omit=dev`), and after Firestore is first imported verify that the production bundle (`dist/`) contains no gRPC code.
+In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measures `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore).
 
 ## 3. Suggested source structure
 
@@ -62,30 +62,67 @@ src/
       NoAccessPage.jsx
       SignInPage.jsx
     dashboard/
-    habits/
+      DashboardPage.jsx
+      scheduledHabits.js
       components/
+        DashboardPlaceholderCard.jsx
+        ScheduledTodayCard.jsx
+    habits/
+      EditHabitPage.jsx
+      HabitsPage.jsx
+      NewHabitPage.jsx
+      habitConstants.js
+      habitDisplay.js
+      habitFormUtils.js
+      habitOperations.js
+      habitSchedule.js
+      habitStoreLogic.js
+      habitValidation.js
+      habitsController.js
+      habitsViewState.js
+      components/
+        HabitCard.jsx
+        HabitForm.jsx
+        HabitsStatusBlocks.jsx
+    profile/
+      profileController.js
     dailyTracking/
     calendar/
     challenges/
     analytics/
     settings/
+      SettingsPage.jsx
   context/
     AuthContext.jsx
-    HabitsContext.jsx   # temporary in-memory store in Phases 3-4; Firestore-backed in Phase 5
+    HabitsContext.jsx   # async Firestore-backed store (Phase 5)
+    ProfileContext.jsx
     ThemeContext.jsx
+    authContext.js
+    habitsContext.js
+    profileContext.js
+    themeContext.js
   hooks/
     useAuth.js
     useHabits.js
+    useProfile.js
     useTheme.js
+    useTodayKey.js
   services/
     firebase/
       firebaseApp.js
       firebaseAuth.js
       firebaseConfig.js
       firestoreDb.js
+      firestoreErrors.js
       ownerConfig.js
     habits/
+      habitDocument.js
+      habitsService.js
+      habitsServiceInstance.js
     profile/
+      profileDocument.js
+      profileService.js
+      profileServiceInstance.js
     dailyLogs/
     challenges/
   utils/
@@ -113,12 +150,12 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 
 ## 4b. Async habits & profile contract (Phase 5)
 
-- On entering `ownerSignedIn`, `ensureProfile` initializes `users/{uid}/profile/main` if missing using `runTransaction` (read inside transaction, write only when missing; on `permission-denied` or aborted transaction, re-read once).
+- On entering `ownerSignedIn`, `ensureProfile` reads `users/{uid}/profile/main` with `getDoc` first; only when missing does it run `runTransaction` (re-reading inside the transaction and creating only if still missing; on `permission-denied` or `aborted`, retrying the transaction once). Existing valid or invalid profiles are never overwritten; invalid profiles render a neutral notice on `SettingsPage`.
 - `HabitsProvider` loads `users/{uid}/habits` once via `getDocs` (no `onSnapshot` listeners), ordered by `createdAt` ascending with ties broken by `id`.
-- Initial loading renders `LoadingState`; after about 10 seconds a subtle `"Still loading… check your connection"` note appears; errors show a neutral message with a `Retry` button, and requests are never cancelled automatically.
-- Malformed stored habit documents do not fail the whole load and are never overwritten or auto-fixed; valid habits load alongside a persistent neutral notice (`"N saved habit(s) couldn't be read and are hidden"`) listing document IDs only.
-- Habit store actions (`createHabit`, `updateHabit`, `updateHabitDetails`, `updateHabitScheduleOrTarget`, `updateHabitDates`, `archiveHabit`, `restoreHabit`) return `Promise`s, validate synchronously through the domain layer first (including the app-side `100`-habit limit in `createHabitInList`), write the full habit document atomically with `setDoc`, and update React state only after the write succeeds (no optimistic updates).
-- Failed or unconfirmed saves leave typed form inputs intact and show `"Couldn't confirm the save. Check your connection; reload to see what was saved."` inline in the form, or in a dismissible `role="alert"` banner on `HabitsPage` for archive/restore failures (with the triggering action button disabled while pending).
+- Initial loading renders `LoadingState`; after 10 seconds (`slowLoadMs = 10000`) `"Still loading… check your connection."` appears; errors show a neutral message with a `Retry` button, and requests are never cancelled automatically.
+- Malformed stored habit documents do not fail the whole load and are never overwritten or auto-fixed; valid habits load alongside a persistent neutral notice (`"1 saved habit couldn't be read and is hidden."` / `"N saved habits couldn't be read and are hidden."`) listing document IDs only.
+- Habit store actions (`createHabit`, `updateHabit`, `updateHabitDetails`, `updateHabitScheduleOrTarget`, `updateHabitDates`, `archiveHabit`, `restoreHabit`) return `Promise`s, validate synchronously through the domain layer first (including the app-side `100`-habit limit in `createHabitInList`), write the full habit document atomically with `setDoc` (no `merge`), and update React state only after the write succeeds (no optimistic updates).
+- Saves use a 15-second confirmation timer (`saveTimeoutMs = 15000`); timeouts or ambiguous failures transition the controller to `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) and show a `role="alert"` banner with a `"Reload page"` button while blocking further saves, whereas definite local/server rejections keep the store `ready` (`"Couldn't save your change. Nothing was saved — please try again."`). Failed or unconfirmed form saves leave typed form inputs intact with an inline error summary, and archive/restore failures show a dismissible `role="alert"` banner on `HabitsPage` with pending buttons disabled.
 - Late async results arriving after sign-out or unmount are ignored and never mutate React state.
 
 ## 5. Firebase configuration

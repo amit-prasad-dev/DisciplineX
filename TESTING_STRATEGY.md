@@ -34,11 +34,11 @@ Test:
 
 ## 4. Service/integration tests
 
-Where practical, use Firebase Emulator Suite (via a separate `npm run test:rules` script using `@firebase/rules-unit-testing` so plain `npm test` does not require Java or the emulator; requires Java JDK 11+ baseline, or Java 21+ for current Cloud Firestore emulator releases — re-check the current Firebase docs when installing) for:
+Where practical, use Firebase Emulator Suite (via a separate `npm run test:rules` script using `@firebase/rules-unit-testing` and `vitest.rules.config.js` so plain `npm test` — configured in `vite.config.js` to exclude `tests/rules/**` — does not require Java or the emulator; requires Java JDK 11+ baseline, or Java 21+ for current Cloud Firestore emulator releases — re-check the current Firebase docs when installing) for:
 - Authentication-dependent operations.
-- Pure Firestore document mapping, malformed-document isolation, 100-habit cap, and async store/late-response unit tests.
+- Pure Firestore document mapping, malformed-document isolation, 100-habit cap, Dashboard scheduling/state helpers, and async controller/service unit tests (`habitDocument.test.js`, `habitsService.test.js`, `firestoreErrors.test.js`, `habitsController.test.js`, `habitsViewState.test.js`, `scheduledHabits.test.js`, `profileDocument.test.js`, `profileService.test.js`, `profileController.test.js`).
 - Firestore reads and writes.
-- Security Rules tests (`profile/main`-only & `habits` schema validation, `schemaVersion == 1`, boundary `at limit` / `limit + 1` checks synced from `HABIT_FIELD_LIMITS`, app-generated fixtures verified against `habitToDocument` / `documentToHabit`, `1 <= versions.size() <= 400`, malformed first/last version & weekday checks, monotonic `updatedAt`/immutable `createdAt`/`versions[0]` update checks, and habit/profile deletion denial).
+- Security Rules tests (`profile/main`-only & `habits` schema validation, `schemaVersion == 1`, boundary `at limit` / `limit + 1` checks synced from `HABIT_FIELD_LIMITS`, app-generated fixtures verified against `habitToDocument` / `documentToHabit` and `profileToDocument` / `documentToProfile`, `1 <= versions.size() <= 400`, malformed first/last version & weekday checks, monotonic `updatedAt`/immutable `createdAt`/`versions[0]` update checks including single-version replacement, non-null `endDate` bounds, and habit/profile deletion denial).
 - Invalid document rejection.
 - Non-allowlisted UID rejection (temporary MVP owner allowlist).
 - Cross-user access denial.

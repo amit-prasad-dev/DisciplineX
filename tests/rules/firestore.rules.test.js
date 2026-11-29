@@ -455,6 +455,52 @@ describe('firestore.rules', () => {
       await assertSucceeds(setDoc(ref, habitToDocument(replacedLatest.habit)))
     })
 
+    it('allows updating versions[0] when the existing habit has only one version (not-yet-started habit)', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/habits/h-single-v0`)
+      const initial = makeAppHabit({ startDate: '2026-06-01' })
+
+      await assertSucceeds(setDoc(ref, habitToDocument(initial)))
+
+      const replaced = updateHabitScheduleOrTarget(
+        initial,
+        {
+          frequencyType: 'selected_weekdays',
+          scheduledWeekdays: ['mon', 'wed'],
+        },
+        { todayKey: '2026-05-01', now: UPDATED_NOW },
+      )
+      expect(replaced.ok).toBe(true)
+      expect(replaced.habit.versions).toHaveLength(1)
+      expect(replaced.habit.versions[0]).not.toEqual(initial.versions[0])
+
+      await assertSucceeds(setDoc(ref, habitToDocument(replaced.habit)))
+    })
+
+    it('allows creating a habit with a valid non-null endDate (endDate > startDate and endDate == startDate)', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/habits/h-end-gt`),
+          makeValidHabitDoc({
+            startDate: '2026-05-01',
+            endDate: '2026-05-10',
+          }),
+        ),
+      )
+
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/habits/h-end-eq`),
+          makeValidHabitDoc({
+            startDate: '2026-05-01',
+            endDate: '2026-05-01',
+          }),
+        ),
+      )
+    })
+
     it.each([
       ['name at max limit', { name: 'a'.repeat(HABIT_FIELD_LIMITS.nameMaxLength) }],
       [
@@ -626,6 +672,14 @@ describe('firestore.rules', () => {
         }),
       ],
       [
+        'first version boolean with non-null targetUnit',
+        makeValidHabitDoc({
+          versions: [
+            makeVersion({ targetType: 'boolean', targetUnit: 'pages' }),
+          ],
+        }),
+      ],
+      [
         'first version numeric without positive targetValue',
         makeValidHabitDoc({
           versions: [
@@ -642,6 +696,17 @@ describe('firestore.rules', () => {
         makeValidHabitDoc({
           versions: [
             makeVersion({ frequencyType: 'daily', scheduledWeekdays: ['mon'] }),
+          ],
+        }),
+      ],
+      [
+        'first version selected_weekdays with empty scheduledWeekdays',
+        makeValidHabitDoc({
+          versions: [
+            makeVersion({
+              frequencyType: 'selected_weekdays',
+              scheduledWeekdays: [],
+            }),
           ],
         }),
       ],
