@@ -57,37 +57,37 @@ Allowed fields (`firestore.rules` rejects extra keys, mirrors `HABIT_FIELD_LIMIT
   - `frequencyType`: `daily | selected_weekdays`
   - `scheduledWeekdays`: array of `'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'` (week starts Monday; stored via one centralized ordered constant and `Date.getDay()` conversion helper; empty when `daily`)
   - `targetType`: `boolean | numeric`
-  - `targetValue`: number (`> 0`) or `null` (required when `targetType` is `numeric`; `null` when `boolean`)
+  - `targetValue`: number (`> 0` and `<= 100000`; UI steps by `0.01` and rounds to `2` decimal places) or `null` (required when `targetType` is `numeric`; `null` when `boolean`)
   - `targetUnit`: non-empty string (`1–30` chars) or `null` (canonical stored form for none is `null`, never `""`; `null` when `boolean`)
 - `createdAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, immutable after creation; equal to `updatedAt` on create; audit only)
 - `updatedAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`; non-decreasing on update; audit only)
 
-Note: Firestore Security Rules mirror these bounds (`80`, `300`, `40`, `40`, `30`, `1–64` on `timeZone`, `1 <= versions.size() <= 400`), validate top-level habit keys, types, enums, `YYYY-MM-DD` / ISO shapes, and validate `versions[0]` and `versions[versions.size() - 1]`. Rules cannot loop over middle elements of `versions`, check Monday-first ordering, verify real calendar date validity (e.g. `"2026-13-45"` matches shape), check IANA time-zone membership, or count documents for the `100`-habit cap; those checks remain enforced by the app/domain layer.
+Note: Firestore Security Rules mirror these bounds (`80`, `300`, `40`, `40`, `30`, `1–64` on `timeZone`, `<= 100000` on habit `targetValue` once added in Step 6.2, `1 <= versions.size() <= 400`), validate top-level habit keys, types, enums, `YYYY-MM-DD` / ISO shapes, and validate `versions[0]` and `versions[versions.size() - 1]`. Rules cannot loop over middle elements of `versions`, enforce 2-decimal precision, check Monday-first ordering, verify real calendar date validity (e.g. `"2026-13-45"` matches shape), check IANA time-zone membership, or count documents for the `100`-habit cap; those checks remain enforced by the app/domain layer.
 
 Changing `name`, `description`, `category`, `icon`, or `targetTimeLabel` updates metadata in place without creating a new version. Changing schedule (`frequencyType`, `scheduledWeekdays`) or target (`targetType`, `targetValue`, `targetUnit`) uses `effectiveFrom` equal to today's local date key (`YYYY-MM-DD`; no backdating or future `effectiveFrom` in MVP); switching `targetType` from `boolean` to `numeric` clears `targetTimeLabel` to `null`. If `effectiveFrom` matches the current latest version's `effectiveFrom`, or if `startDate` is still in the future, that version is replaced in place; otherwise a new version is appended. Today's evaluation uses the new version (today is still open), while past dates evaluate against the latest version where `effectiveFrom <= date` without rewriting prior versions or recalculating historical logs.
 
 ## 5. Daily log document
 
-Suggested ID: `{date}_{habitId}` (ensure IDs are encoded safely if needed).
+ID format: `{date}_{habitId}` (for example `2026-11-29_abc123`), where `date` is a `YYYY-MM-DD` local date key and `habitId` is the habit's Firestore document ID (`^[A-Za-z0-9]{1,128}$`, containing no underscore so `{date}_{habitId}` is unambiguous).
 
 Path: `users/{uid}/dailyLogs/{date_habitId}`
 
-Suggested fields:
-- `habitId`: string
-- `habitNameSnapshot`: string
-- `date`: string (`YYYY-MM-DD`, user's local date)
-- `status`: `completed | missed`
-- `completedValue`: number or null
-- `targetTypeSnapshot`: `boolean | numeric`
-- `targetValueSnapshot`: number or null
-- `targetUnitSnapshot`: string or null
-- `note`: string, optional
-- `createdAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 6)
-- `updatedAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 6)
+Daily logs are never deleted by the app (`firestore.rules` denies deletion); unchecking sets `completed` to `false` (numeric habits retain their partial `value`). Daily states (`Completed`, `Missed`, `Pending`, `Upcoming`, `Not scheduled`) are **derived** by one pure function and never stored. Note fields are out of Phase 6 scope. Because the document ID starts with `YYYY-MM-DD_`, later phases can still run prefix-range queries without a composite index.
 
-A record should exist only when an outcome is explicitly recorded or when the product intentionally records a missed day after that day has passed. Absence of a log must not automatically mean missed until the day is closed according to the business rules.
+Allowed fields (`firestore.rules` rejects extra keys, enforces `logId == date + '_' + habitId`, mirrors `HABIT_FIELD_LIMITS` / `0..100000` bounds, and validates `schemaVersion == 1`):
+- `schemaVersion`: number (`1`)
+- `habitId`: string (`^[A-Za-z0-9]{1,128}$`; immutable after creation)
+- `date`: string (`YYYY-MM-DD`, user's local date key using `DEFAULT_TIME_ZONE` `'Asia/Kolkata'` in Phase 6; immutable after creation)
+- `completed`: boolean (`true` when completed for `date`; `false` otherwise; for `numeric` logs must equal `value >= targetValueSnapshot`)
+- `value`: `null` when `targetTypeSnapshot` is `'boolean'`; finite number within `0..100000` (not `null`) when `targetTypeSnapshot` is `'numeric'` (the UI steps by `0.01` and rounds to `2` decimal places before saving; rules enforce `0 <= value <= 100000`; values above target are allowed, and smaller values save with `completed: false`)
+- `nameSnapshot`: string (`1–80` chars; set from `habit.name` when created and immutable afterwards)
+- `targetTypeSnapshot`: enum `'boolean' | 'numeric'` (refreshed on every write from the version effective on `date`)
+- `targetValueSnapshot`: number (`> 0` and `<= 100000`) or `null` (`null` when `targetTypeSnapshot` is `'boolean'`; refreshed on every write from the effective version)
+- `targetUnitSnapshot`: non-empty string (`1–30` chars) or `null` (`null` when `targetTypeSnapshot` is `'boolean'`; refreshed on every write from the effective version)
+- `createdAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, immutable after creation; equal to `updatedAt` on create; audit only)
+- `updatedAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, non-decreasing on update; audit only)
 
-The name/target snapshots preserve meaningful history if the habit is later renamed or its target changes.
+Snapshots preserve historical context: `nameSnapshot` records the habit's name when the log is first written, while target snapshots refresh on every write from the effective habit version on `date` to explain why `completed` has its value. When a habit switches from `numeric` to `boolean`, the next log save sets `value` to `null`; when switching from `boolean` to `numeric`, the existing log remains `Completed` until a new numeric value is saved. If a habit is edited on `todayKey` so `todayKey` becomes unscheduled after a log was already saved today, the stored log remains untouched in Firestore and is excluded from lists and counts while `Not scheduled`.
 
 ## 6. Challenge document
 
@@ -105,17 +105,18 @@ Suggested fields:
 - `createdAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 7)
 - `updatedAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 7)
 - `extendedFromEndDate`: string or null
-- `extensionHistory`: array of objects with old/new end dates and ISO 8601 string timestamp, if size remains reasonable
+- `extensionHistory`: array of objects with old/new end dates and ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`), if size remains reasonable — designed in Phase 7
 
 Do not store every derived chart value in the challenge document. Derive progress from daily records unless profiling proves otherwise.
 
 ## 7. Indexes
 
 Create composite indexes only when Firestore reports they are required by real queries. Document each required index and its purpose in the repository.
+In Phase 6, `dailyLogs` uses single-field equality queries (`where('date', '==', dateKey)`), which require no custom composite index.
 
 ## 8. Schema evolution
 
-- Store `schemaVersion: 1` on `profile/main` and habit documents (validated by rules), and increment if future migrations become necessary.
+- Store `schemaVersion: 1` on `profile/main`, `habits`, and `dailyLogs` documents (validated by rules), and increment if future migrations become necessary.
 - Validate incoming form data before writing.
 - Handle missing optional fields when reading older documents.
 - Never assume all historical documents have the newest shape.

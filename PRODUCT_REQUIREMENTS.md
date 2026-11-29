@@ -35,10 +35,10 @@ Initially, one individual uses the application to track personal routines, learn
 
 ### 5.1 Dashboard
 - Show the current local date.
-- Show active habit count, completed habits, today's completion percentage, and current streak summary.
-- Show today's habit checklist.
-- Show a recent activity or weekly overview.
-- Show an active challenge summary when one exists.
+- Show active habit count, completed habits (`"N of M completed so far today"` on `"Today's progress"`, or `"No habits scheduled today"` when active habits exist with none scheduled today, in Phase 6), today's completion percentage (Phases 7/8), and current streak summary (Phase 7/8).
+- Show today's scheduled active habits (`Completed` or `Pending` state with text + icon, read-only in Phase 6; marking happens on Daily Tracker).
+- Show a recent activity or weekly overview (`"—"` placeholder in Phase 6 until Phase 7).
+- Show an active challenge summary when one exists (`"—"` placeholder in Phase 6 until Phase 7).
 - Provide clear empty states when there are no habits or logs.
 
 ### 5.2 Habit management
@@ -46,19 +46,20 @@ A user can:
 - Create, view, edit, archive, and restore a habit.
 - Set a name, optional description, category (controlled list; MVP values `Learning`, `Fitness`, `Personal`, `Health`; configurable categories may come later), icon, frequency, target, unit, optional display-only `targetTimeLabel` (meaningful only for simple-completion `boolean` habits; time verification is out of MVP scope), and start date (`startDate` is editable only while in the future).
 - Choose a daily schedule or selected weekdays (`mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`, week starting Monday).
-- Set a measurable numeric target, such as 60 minutes or 2 problems, or use a simple-completion (`boolean`) target (optionally with display-only `targetTimeLabel`).
+- Set a measurable numeric target (`> 0` and `<= 100000`, `2`-decimal UI rounding), such as 60 minutes or 2 problems, or use a simple-completion (`boolean`) target (optionally with display-only `targetTimeLabel`).
 - Edit metadata (`name`, `description`, `category`, `icon`, `targetTimeLabel`) without versioning, or update schedule/target as an effective-dated version (`effectiveFrom` = today's local date key, replacing in place on same-day or future-`startDate` edits) without altering past history or logs.
 - Archived habits cannot be edited until restored.
-- Mark a scheduled habit as completed for a date.
+- Mark a scheduled active habit as completed or incomplete (`completed: false`, retaining numeric partial values without deleting logs) for a permitted date (`startDate` through `todayKey`, `<= endDate`).
 - Correct a completion record when an honest mistake was made.
 
 Habit deletion should not erase historical logs. Prefer archive/soft-delete behavior.
 
 ### 5.3 Daily tracking
-- Display habits scheduled for the selected date.
-- Allow completion and uncompletion.
-- Store the date of the record as a date key in the user's configured time zone.
-- Distinguish completed, missed, and not-scheduled days.
+- Display active habits scheduled for the selected date (using the effective version on that date; archived habits do not appear on Daily Tracker or Dashboard for past, present, or future dates).
+- Allow completion and uncompletion via a boolean checkbox or a numeric input (`0..100000`, step `0.01`, rounded to `2` decimals) + Save action, storing `completed: false` without deleting logs when unchecked (numeric logs retain their partial value).
+- Permit edits from `startDate` to `todayKey` (`<= endDate`); future dates are view-only (`Upcoming`), and days close at local midnight with no grace period.
+- Store the date of the record as a `YYYY-MM-DD` date key in `DEFAULT_TIME_ZONE` (`Asia/Kolkata`) in Phase 6 (while `profile.timeZone` remains read-only in Settings).
+- Derive and display `Completed`, `Missed` (styled neutrally), `Pending`, `Upcoming`, and `Not scheduled` states with text + icon (never color alone).
 - Do not create a completion record merely because a habit appears on screen.
 
 ### 5.4 Streaks and completion

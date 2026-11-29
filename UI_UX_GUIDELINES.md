@@ -76,4 +76,4 @@ Do not create abstractions for one-off elements without a clear benefit.
 
 ## 9. Content tone
 
-Use concise, neutral, non-judgmental language. The app should report missed habits honestly without shaming the user.
+Use concise, neutral, non-judgmental language. The app should report missed habits honestly without shaming the user: label `"Missed"` consistently across views with neutral styling (no alarm colors) and always pair state badges (`Completed`, `Missed`, `Pending`, `Upcoming`) with both text and an icon.

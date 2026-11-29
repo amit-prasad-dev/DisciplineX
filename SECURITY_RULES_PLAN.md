@@ -26,11 +26,16 @@ Rules enforce for `users/{uid}/profile/main` (other `profile` doc IDs denied) an
 - Allowed enum values (`category`: `'Learning' | 'Fitness' | 'Personal' | 'Health'`; `status`: `'active' | 'archived'`, with `'active'` required on habit create).
 - Field types and regex shapes (`YYYY-MM-DD` shape for `startDate`/`endDate`/`effectiveFrom`, and `YYYY-MM-DDTHH:mm:ss.sssZ` shape for `createdAt`/`updatedAt`).
 - String and list bounds mirroring `HABIT_FIELD_LIMITS`: `name` (`1–80`), `description` (`null` or `1–300`), `icon` (`null` or `1–40`), `targetTimeLabel` (`null` or `1–40`), `targetUnit` (`null` or `1–30`), profile `timeZone` (`1–64`), and `1 <= versions.size() <= 400`.
-- First and last `versions` items validated via `validVersion`: exact keys, `frequencyType`/`targetType` enums, `scheduledWeekdays` (`<= 7`, unique via `toSet().size()`, allowed `'mon'..'sun'` keys, empty when `daily`, non-empty when `selected_weekdays`), `targetValue` (`null` for `boolean`, `> 0` number for `numeric`), and `versions[0].effectiveFrom == startDate`.
+- First and last `versions` items validated via `validVersion`: exact keys, `frequencyType`/`targetType` enums, `scheduledWeekdays` (`<= 7`, unique via `toSet().size()`, allowed `'mon'..'sun'` keys, empty when `daily`, non-empty when `selected_weekdays`), `targetValue` (`null` for `boolean`, `> 0` and `<= 100000` once Phase 6 Step 6.2 deploys for `numeric`), and `versions[0].effectiveFrom == startDate`.
 - Immutable/monotonic audit & version checks: `createdAt == updatedAt` on habit create; `createdAt` unchanged and `updatedAt` non-decreasing on habit and profile updates; `versions.size()` non-shrinking and `versions[0]` unchanged once `resource.data.versions.size() >= 2`.
-- Known rules limits (enforced in app/domain layer instead): `isDateKey` checks shape only (`"2026-13-45"` passes shape checks, while the app checks real calendar validity), middle `versions` elements cannot be iterated in rules, Monday-first `scheduledWeekdays` ordering stays app-side, IANA `timeZone` validity is checked by the app, the `100`-habit-per-user cap is app-side only (rules cannot count documents), and `dailyLogs`/`challenges` remain owner-only without schema validation until Phases 6–7.
+- In Phase 6, rules also validate `users/{uid}/dailyLogs/{logId}`:
+  - Exact allowed keys (`hasOnly` and `hasAll`): `schemaVersion == 1`, `habitId`, `date`, `completed`, `value`, `nameSnapshot`, `targetTypeSnapshot`, `targetValueSnapshot`, `targetUnitSnapshot`, `createdAt`, `updatedAt`.
+  - Document ID matches `logId == data.date + '_' + data.habitId`; `data.habitId is string && data.habitId.matches('^[A-Za-z0-9]{1,128}$')` (no underscores); `isDateKey(data.date)` and `isIsoUtcTimestamp(data.createdAt / data.updatedAt)`.
+  - Types & bounds: `data.completed is bool`; `nameSnapshot` (`1–80` chars); `targetTypeSnapshot in ['boolean', 'numeric']`; when `targetTypeSnapshot == 'boolean'`, `value == null`, `targetValueSnapshot == null`, and `targetUnitSnapshot == null`; when `targetTypeSnapshot == 'numeric'`, `value is number && value >= 0 && value <= 100000`, `targetValueSnapshot is number && targetValueSnapshot > 0 && targetValueSnapshot <= 100000`, `targetUnitSnapshot` is `null` or `1–30` chars, and `completed == (value >= targetValueSnapshot)`.
+  - Create, update, and delete guards: `createdAt == updatedAt` on create; `createdAt`, `date`, `habitId`, and `nameSnapshot` immutable on update (`date` and `habitId` are also structurally bound by `logId`); `updatedAt` non-decreasing on update; deletion denied (no `allow delete` rule).
+- Known rules limits (enforced in app/domain layer instead): `isDateKey` checks shape only (`"2026-13-45"` passes shape checks, while the app checks real calendar validity), middle `versions` elements cannot be iterated in rules, Monday-first `scheduledWeekdays` ordering stays app-side, numeric `2`-decimal rounding stays app-side, IANA `timeZone` validity is checked by the app, the `100`-habit-per-user cap is app-side only (rules cannot count documents), rules cannot check that `dailyLogs.habitId` exists, is active/scheduled on `date`, or is not in the future (`date <= todayKey`), and `challenges` remains owner-only without schema validation until Phase 7.
 
-Habit and profile deletion is denied in `firestore.rules` (no `allow delete` rule — habits are archived, never deleted; documents created during development can only be deleted in the Firebase Console). Phase 5 rules validation and emulator tests must be updated and deployed before the app begins writing to Firestore.
+Habit, profile, and daily log deletion is denied in `firestore.rules` (no `allow delete` rule — habits are archived, daily logs store `completed: false`, and test documents created during development can only be deleted in the Firebase Console). Phase 5/6 rules validation and emulator tests must be updated and deployed before the app writes the validated collections.
 
 Client-side validation improves usability but does not replace server-enforced rules.
 
@@ -70,7 +75,7 @@ Before deployment, test:
 - Signed-in user whose UID is not the allowlisted owner UID is denied.
 - User A cannot read User B's data.
 - User A cannot create data under User B's path.
-- Invalid document shapes are rejected and habit document deletion (`deleteDoc`) is denied (Phase 5 rules tests update Phase 4's dummy payloads to valid schemas).
+- Invalid document shapes are rejected and `deleteDoc` deletion is denied on `habits`, `profile/main`, and (Phase 6) `dailyLogs` (replacing Phase 5's temporary `dailyLogs` allow-delete test with delete denial when `dailyLogs` validation is added).
 - Valid owner operations succeed.
 
 ## 7. Deployment gate

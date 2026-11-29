@@ -16,20 +16,20 @@ Future navigation items (Study, Fitness, Journal) should be added only when thos
 
 1. User opens DisciplineX.
 2. All routes are gated behind `/sign-in`: user signs in with Google (`signInWithPopup`); non-allowlisted accounts see `"This account doesn't have access yet"` with Sign out; signing out unmounts in-memory habit state (Firestore uses default memory cache with no disk persistence; SDK in-memory cache lives for the page session).
-3. On first sign-in, `users/{uid}/profile/main` is initialized if missing (`timeZone` default `Asia/Kolkata`, `schemaVersion: 1`) and shown read-only in Settings (`"Changing your time zone is not available yet."`), while app date keys continue using `DEFAULT_TIME_ZONE` (`Asia/Kolkata`). Before Phase 6/7 daily tracking is added, Dashboard shows today's date and active habits scheduled today (name, category, and target only) with `"—"` on progress, streak, weekly overview, and challenge cards, an `EmptyState` (`"No habits yet"`) when no habits exist, or `"You have no active habits."` when only archived habits exist.
+3. On first sign-in, `users/{uid}/profile/main` is initialized if missing (`timeZone` default `Asia/Kolkata`, `schemaVersion: 1`) and shown read-only in Settings (`"Changing your time zone is not available yet."`), while app date keys continue using `DEFAULT_TIME_ZONE` (`Asia/Kolkata`). In Phase 6, Dashboard (read-only) shows `"Today's progress"` (`"N of M completed so far today"` or `"No habits scheduled today"` when active habits exist with none scheduled today, no percentage) and lists today's scheduled active habits with `Completed` / `Pending` states (text + icon); streaks, weekly overview, and active challenge cards remain `"—"` placeholders until Phase 7 (or `EmptyState` `"No habits yet"` / `"You have no active habits."` when applicable).
 4. User creates their first habit.
 5. User chooses its category (controlled list; MVP values: `Learning`, `Fitness`, `Personal`, `Health`; configurable categories may come later), schedule (daily or selected Monday–Sunday weekdays `mon`–`sun`), target (simple completion with optional display-only `targetTimeLabel` meaningful only for `boolean`-target habits, or numeric value + unit), and start date.
 6. The habit appears on the dashboard on dates when it is scheduled.
 
 ## Flow 2: Complete a habit
 
-1. User opens Dashboard or Daily Tracker.
-2. User selects today's date (or another permitted date).
-3. App lists habits scheduled for that date.
-4. User marks a habit complete.
-5. App saves a date-specific log.
-6. Dashboard totals and relevant statistics refresh.
-7. User can undo or correct the record.
+1. User opens **Daily Tracker** (`/daily-tracker`; marking happens on Daily Tracker only, while Dashboard is read-only).
+2. User uses previous day, next day, the `"Today"` button, or the date picker to select a date (when midnight passes while the page is open, only `todayKey` updates while the selected date stays fixed; `"Today"` jumps to the current day). Active habits scheduled for that date appear using the effective version on that date; archived habits and `Not scheduled` habits do not appear.
+3. Header shows `"N of M completed"` for the selected date; each habit row displays its name, target, derived state (`Completed`, `Missed` styled neutrally, `Pending`, or view-only `Upcoming` for future dates) with text + icon, and its input control.
+4. For `startDate` through `todayKey` (`<= endDate`), the user toggles a `boolean` habit via a checkbox (`"Mark <habit name> as completed"`) or enters a `numeric` value (`0..100000`, step `0.01`, rounded to `2` decimals) and activates Save (`completed` becomes `true` when `value >= effectiveTargetValue`, or `false` when smaller); changes are announced in a live region.
+5. App writes `users/{uid}/dailyLogs/{date}_{habitId}` (`nameSnapshot` fixed on creation, target snapshots updated from the effective version) without deleting log documents.
+6. Daily Tracker counts/states and Dashboard (`Today's progress` + `Scheduled today`) reflect the saved log.
+7. User can undo (`completed: false`, retaining any partial numeric `value`) or update the recorded value (`numeric` -> `boolean` clears `value` to `null` on the next save; `boolean` -> `numeric` starts the input empty while an existing log stays `Completed` until a value is saved).
 
 ## Flow 3: Review a past day
 

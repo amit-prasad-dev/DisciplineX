@@ -87,6 +87,12 @@ src/
     profile/
       profileController.js
     dailyTracking/
+      DailyTrackerPage.jsx             # Phase 6
+      dailyState.js                    # Phase 6
+      dailyLogsController.js           # Phase 6
+      components/
+        DailyHabitRow.jsx              # Phase 6
+        DateSelector.jsx               # Phase 6
     calendar/
     challenges/
     analytics/
@@ -94,15 +100,18 @@ src/
       SettingsPage.jsx
   context/
     AuthContext.jsx
+    DailyLogsContext.jsx   # async per-date Firestore store (Phase 6)
     HabitsContext.jsx   # async Firestore-backed store (Phase 5)
     ProfileContext.jsx
     ThemeContext.jsx
     authContext.js
+    dailyLogsContext.js    # Phase 6
     habitsContext.js
     profileContext.js
     themeContext.js
   hooks/
     useAuth.js
+    useDailyLogs.js        # Phase 6
     useHabits.js
     useProfile.js
     useTheme.js
@@ -124,6 +133,9 @@ src/
       profileService.js
       profileServiceInstance.js
     dailyLogs/
+      dailyLogDocument.js              # Phase 6
+      dailyLogsService.js              # Phase 6
+      dailyLogsServiceInstance.js      # Phase 6
     challenges/
   utils/
   styles/
@@ -158,6 +170,14 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 - Saves use a 15-second confirmation timer (`saveTimeoutMs = 15000`); timeouts or ambiguous failures transition the controller to `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) and show a `role="alert"` banner with a `"Reload page"` button while blocking further saves, whereas definite local/server rejections keep the store `ready` (`"Couldn't save your change. Nothing was saved — please try again."`). Failed or unconfirmed form saves leave typed form inputs intact with an inline error summary, and archive/restore failures show a dismissible `role="alert"` banner on `HabitsPage` with pending buttons disabled.
 - Late async results arriving after sign-out or unmount are ignored and never mutate React state.
 
+## 4c. Async daily logs contract (Phase 6)
+
+- `DailyLogsProvider` mounts inside `ownerSignedIn` and binds a framework-free `dailyLogsController` via `useSyncExternalStore`.
+- Logs are loaded per calendar date using a single-field equality query (`where('date', '==', dateKey)`, no `onSnapshot` listeners and no range preloading in Phase 6) and cached in memory keyed by `dateKey` (`DailyTrackerPage` loads `selectedDate`; `DashboardPage` loads `todayKey`).
+- Date loads show `LoadingState` with a `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs for that date, surfacing document IDs only. If today's logs fail to load on Dashboard, scheduled habits still display alongside `"—"` on `"Today's progress"` and a neutral error with `Retry`.
+- Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled on `date`, `value` in `0..100000` rounded to `2` decimals), compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Cache updates only after write confirmation (last-write-wins across tabs).
+- Saves reuse the Phase 5 controller pattern: single-flight save lock, `15s` save timeout -> `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) with `"Reload page"` alert, definite failures keeping the store `ready`, `permission-denied` on log writes showing `"Couldn't save your change. If this page is open in another tab, reload and try again."` while dropping the cached date so it reloads, and late responses ignored after sign-out or unmount.
+
 ## 5. Firebase configuration
 
 Use environment variables for Firebase web-app configuration, for example `VITE_FIREBASE_API_KEY` and other required `VITE_FIREBASE_*` values.
@@ -168,7 +188,7 @@ Commit an `.env.example` containing placeholder values only. Add real `.env` fil
 
 ## 6. Authentication and data access
 
-Although the first audience is one person, enable Firebase Authentication before connecting private Firestore data. Phase 4 adds sign-in/sign-out, a dedicated `/sign-in` route gating all app routes, and `firestore.rules`; Phase 5 connects `profile` and `habits` to Cloud Firestore with no offline support and Firestore's default memory cache (no persistent local cache). Nothing is persisted on disk after sign-out; the SDK's in-memory cache lives only for the page session (acceptable for the MVP because only the owner can sign in and security rules deny everyone else). For a future public multi-user release, terminate the Firestore instance or reload the page on sign-out.
+Although the first audience is one person, enable Firebase Authentication before connecting private Firestore data. Phase 4 adds sign-in/sign-out, a dedicated `/sign-in` route gating all app routes, and `firestore.rules`; Phases 5–6 connect `profile`, `habits`, and `dailyLogs` to Cloud Firestore with no offline support and Firestore's default memory cache (no persistent local cache). Nothing is persisted on disk after sign-out; the SDK's in-memory cache lives only for the page session (acceptable for the MVP because only the owner can sign in and security rules deny everyone else). For a future public multi-user release, terminate the Firestore instance or reload the page on sign-out.
 
 The MVP uses **Google sign-in only** (`signInWithPopup`). Email/password sign-in, password reset, email-verification screens, Cloud Functions, and Identity Platform upgrades (blocking functions) are out of MVP scope. For client-side UX, the app compares the signed-in user's UID with `VITE_OWNER_UID` from `.env.local` (UX-only; `firestore.rules` is the real security boundary) and shows a neutral `"This account doesn't have access yet"` screen with a `"Sign out"` button (loading no data) when non-allowlisted. Public multi-user access can be enabled later after removing the temporary personal-use UID allowlist and reviewing onboarding and abuse controls.
 
@@ -188,6 +208,7 @@ Store user data beneath `users/{uid}/...`. Every read and write must be scoped t
 
 - Prefer queries scoped to the current user and required date range.
 - Avoid subscribing to large collections when a small date range is sufficient.
+- In Phase 6, `dailyLogs` loads one date at a time (`where('date', '==', dateKey)`) and caches fetched dates in memory; prefix-range queries on `{date}_{habitId}` remain available in Phase 7 without requiring a composite index.
 - Paginate history where needed.
 - Avoid duplicate reads caused by component remounts.
 - Review Firestore usage and pricing before enabling paid features.

@@ -4,7 +4,9 @@ This document is the source of truth for progress calculations. UI labels and ch
 
 ## 1. Date model
 
-- A day is interpreted in the user's configured time zone.
+- A day is interpreted in the user's configured time zone (in Phase 6, `todayKey` and log `date` keys keep using `DEFAULT_TIME_ZONE` `'Asia/Kolkata'` while `profile.timeZone` stays read-only in Settings).
+- A day closes at local midnight (`00:00`) in that time zone, with no grace period.
+- When local midnight passes while the Daily Tracker page is open, `todayKey` updates without auto-advancing the user's selected date (`"Today"` always jumps to the current day).
 - Daily keys use `YYYY-MM-DD`.
 - Weekdays use text keys `'mon'`, `'tue'`, `'wed'`, `'thu'`, `'fri'`, `'sat'`, `'sun'` with the week starting on Monday, defined in one ordered constant with one centralized helper converting from JavaScript `Date.getDay()`.
 - The app must not silently switch a record to the previous/next day because the browser uses UTC.
@@ -12,13 +14,18 @@ This document is the source of truth for progress calculations. UI labels and ch
 
 ## 2. Daily habit states
 
-For a habit on a date:
-- **Completed:** The user has met the defined target.
-- **Missed:** The date was scheduled, the day has closed, and the target was not met.
-- **Pending:** The date is scheduled but is still in progress or has not been finalized.
-- **Not scheduled:** The habit was not expected on that date.
+Daily states are **derived by one pure function** (reused across Daily Tracker, Dashboard, and later Calendar, streaks, and analytics) and are never stored in Firestore. State is derived from the log's stored `completed` flag; `completed` is recomputed from `value >= effectiveTargetValue` only when that log is saved again.
 
-Do not treat a future scheduled date as missed.
+For a habit on a `date` relative to `todayKey`:
+- **Completed:** The habit is scheduled on `date` and its log has `completed == true`.
+- **Missed:** The habit is scheduled on `date`, the day has closed (`date < todayKey`), and there is no log with `completed == true`.
+- **Pending:** The habit is scheduled on `date`, the day is still open (`date == todayKey`), and there is no log with `completed == true`.
+- **Upcoming:** The habit is scheduled on `date` in the future (`date > todayKey`; view-only).
+- **Not scheduled:** The habit is not scheduled on `date`.
+
+If a log exists for a date where the habit is no longer scheduled (which can only occur for `todayKey` if today's schedule is edited after logging), the derived state is **Not scheduled**, the entry is excluded from lists and counts, and the stored log is left untouched.
+
+A future date is never `Missed`.
 
 ## 3. Completion percentage
 
@@ -32,7 +39,7 @@ Rules:
 - Decide and document whether the current in-progress day is included; recommended default is to show it separately and exclude it from the completed-period denominator until day close.
 - If there are zero eligible scheduled opportunities, show `—` or an empty state, not 0%.
 
-For a daily dashboard, show completed habits divided by habits scheduled for that date. Clearly label pending/in-progress status.
+For a daily dashboard in Phase 6, `"Today's progress"` shows a count (`"N of M completed so far today"` for active scheduled habits, clearly labelled as today and still in progress, with no percentage; `"No habits scheduled today"` when active habits exist and none are scheduled today — never `"0 of 0"`), and Daily Tracker shows `"N of M completed"` for the selected date. Daily completion-rate percentages arrive in Phases 7/8.
 
 ## 4. Current streak
 
@@ -63,6 +70,11 @@ The longest streak is the highest number of consecutive completed scheduled oppo
 - Archived habits cannot be edited until restored.
 - Archiving must preserve all daily logs and historical analytics.
 - Deleting a habit permanently should not be offered in the MVP unless a deliberate data-deletion flow is implemented.
+- Daily logs may be recorded or corrected for any scheduled date from `habit.startDate` up to `todayKey` (`<= habit.endDate` when set); future dates (`> todayKey`) are view-only (`Upcoming`) and blocked from edits.
+- Archived habits do not appear on the Daily Tracker or Dashboard for past, present, or future dates, and their logs cannot be edited until restored (archived logs stay preserved in Firestore).
+- Past dates evaluate against the effective habit version on that date (`effectiveFrom <= date`).
+- Numeric `targetValue` (`> 0`) and daily log `value` (`>= 0`) are bounded to `0..100000`; UI inputs step by `0.01` and round to `2` decimal places before saving. Recording a `numeric` log sets `completed = (value >= effectiveTargetValue)` (values above target are allowed; smaller values save with `completed: false`; unchecking retains `value`), while `boolean` logs store `value: null`. Switching `numeric` to `boolean` sets `value: null` on the next save; switching `boolean` to `numeric` leaves an existing log `Completed` with an empty input until a new numeric value is saved.
+- Daily logs are never deleted by the app. `nameSnapshot` is set when creating the log and never changed afterwards, while target snapshots refresh on every write from the effective version for `date`.
 
 ## 7. Challenges
 
