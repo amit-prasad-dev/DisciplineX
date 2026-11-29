@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import LoadingState from '../components/common/LoadingState.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
+import { DailyLogsProvider } from '../context/DailyLogsContext.jsx'
 import { HabitsProvider } from '../context/HabitsContext.jsx'
 import { ProfileProvider } from '../context/ProfileContext.jsx'
 import AnalyticsPage from '../features/analytics/AnalyticsPage.jsx'
@@ -83,12 +84,14 @@ function ProtectedRouteGuard() {
     return <NoAccessPage />
   }
 
-  // Mount ProfileProvider and HabitsProvider only inside the allowed (ownerSignedIn)
-  // branch so signing out or leaving ownerSignedIn stops both controllers cleanly.
+  // Mount ProfileProvider, HabitsProvider, and DailyLogsProvider only inside the
+  // allowed (ownerSignedIn) branch so signing out stops all controllers cleanly.
   return (
     <ProfileProvider uid={user.uid} key={`profile-${user.uid}`}>
       <HabitsProvider uid={user.uid} key={user.uid}>
-        <AppShell />
+        <DailyLogsProvider uid={user.uid} key={user.uid}>
+          <AppShell />
+        </DailyLogsProvider>
       </HabitsProvider>
     </ProfileProvider>
   )
