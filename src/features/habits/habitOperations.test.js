@@ -136,8 +136,8 @@ describe('validateHabitInput', () => {
     expect(invalidWeekday.errors.scheduledWeekdays).toBeTruthy()
   })
 
-  it('rejects invalid numeric targets (0, negative, NaN) and targetTimeLabel on numeric habits', () => {
-    for (const badValue of [0, -5, Number.NaN, Infinity, '60']) {
+  it('rejects invalid numeric targets (0, negative, > 100000, NaN) and targetTimeLabel on numeric habits', () => {
+    for (const badValue of [0, -5, 100000.01, Number.NaN, Infinity, '60']) {
       const result = validateHabitInput({
         ...BASE_INPUT,
         targetValue: badValue,
@@ -145,6 +145,12 @@ describe('validateHabitInput', () => {
       expect(result.valid).toBe(false)
       expect(result.errors.targetValue).toBeTruthy()
     }
+
+    const maxValid = validateHabitInput({
+      ...BASE_INPUT,
+      targetValue: 100000,
+    })
+    expect(maxValid.valid).toBe(true)
 
     const labelOnNumeric = validateHabitInput({
       ...BASE_INPUT,

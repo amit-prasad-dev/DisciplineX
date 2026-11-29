@@ -34,6 +34,8 @@ export const FREQUENCY_TYPES = Object.freeze(['daily', 'selected_weekdays'])
 
 export const TARGET_TYPES = Object.freeze(['boolean', 'numeric'])
 
+export const MAX_NUMERIC_VALUE = 100000
+
 export const HABIT_FIELD_LIMITS = Object.freeze({
   nameMaxLength: 80,
   descriptionMaxLength: 300,

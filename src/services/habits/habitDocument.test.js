@@ -114,6 +114,18 @@ describe('documentToHabit', () => {
       ok: true,
       habit: { ...numHabit, id: 'custom-doc-id' },
     })
+
+    const maxTargetDoc = makeValidStoredDoc({
+      targetTimeLabel: null,
+      versions: [
+        makeVersion({
+          targetType: 'numeric',
+          targetValue: 100000,
+          targetUnit: 'steps',
+        }),
+      ],
+    })
+    expect(documentToHabit('habitMax1', maxTargetDoc).ok).toBe(true)
   })
 
   const tooManyVersions = Array.from({ length: 401 }, (_, i) => {
@@ -496,6 +508,21 @@ describe('documentToHabit', () => {
           makeVersion({
             targetType: 'numeric',
             targetValue: 0,
+            targetUnit: 'pages',
+          }),
+        ],
+      }),
+      expectedCode: 'invalid-version-target',
+    },
+    {
+      label: 'numeric habit with targetValue above 100000',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        targetTimeLabel: null,
+        versions: [
+          makeVersion({
+            targetType: 'numeric',
+            targetValue: 100000.01,
             targetUnit: 'pages',
           }),
         ],

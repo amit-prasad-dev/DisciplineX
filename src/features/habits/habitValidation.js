@@ -4,6 +4,7 @@ import {
   HABIT_CATEGORIES,
   HABIT_FIELD_LIMITS,
   HABIT_STATUSES,
+  MAX_NUMERIC_VALUE,
   TARGET_TYPES,
 } from './habitConstants.js'
 
@@ -150,9 +151,11 @@ export function validateScheduleAndTargetFields(input) {
     if (
       typeof source.targetValue !== 'number' ||
       !Number.isFinite(source.targetValue) ||
-      source.targetValue <= 0
+      source.targetValue <= 0 ||
+      source.targetValue > MAX_NUMERIC_VALUE
     ) {
-      errors.targetValue = 'Enter a target value greater than 0.'
+      errors.targetValue =
+        'Enter a target value greater than 0 and at most 100,000.'
     } else {
       targetValue = source.targetValue
     }
@@ -370,7 +373,8 @@ function validateStoredVersion(version, index, prevEffectiveFrom, startDate) {
     if (
       typeof version.targetValue !== 'number' ||
       !Number.isFinite(version.targetValue) ||
-      version.targetValue <= 0
+      version.targetValue <= 0 ||
+      version.targetValue > MAX_NUMERIC_VALUE
     ) {
       return { ok: false, reason: 'invalid-version-target' }
     }
