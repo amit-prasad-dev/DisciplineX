@@ -1,9 +1,13 @@
-import { Award, CalendarDays, CheckSquare, Flame } from 'lucide-react'
+import { Award, CalendarDays, Flame } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import EmptyState from '../../components/common/EmptyState.jsx'
+import { useDailyLogs, useDailyLogsDate } from '../../hooks/useDailyLogs.js'
 import { useHabits } from '../../hooks/useHabits.js'
 import { useTodayKey } from '../../hooks/useTodayKey.js'
+import { getTrackerEntries } from '../dailyTracking/dailyLogOperations.js'
+import { getDailySummary } from '../dailyTracking/dailyState.js'
+import { getInvalidLogsNotice } from '../dailyTracking/dailyTrackerView.js'
 import {
   HabitsInvalidNotice,
   HabitsLoadErrorBlock,
@@ -16,18 +20,10 @@ import {
 } from '../habits/habitsViewState.js'
 import DashboardPlaceholderCard from './components/DashboardPlaceholderCard.jsx'
 import ScheduledTodayCard from './components/ScheduledTodayCard.jsx'
-import {
-  getDashboardContentState,
-  getHabitsScheduledOn,
-} from './scheduledHabits.js'
+import TodaysProgressCard from './components/TodaysProgressCard.jsx'
+import { getDashboardContentState } from './scheduledHabits.js'
 
 const PLACEHOLDER_CARDS = Object.freeze([
-  {
-    headingId: 'dashboard-progress-title',
-    title: "Today's progress",
-    note: 'Becomes available with daily tracking.',
-    icon: CheckSquare,
-  },
   {
     headingId: 'dashboard-streaks-title',
     title: 'Streaks',
@@ -59,20 +55,54 @@ export default function DashboardPage() {
     retry,
   } = useHabits()
   const { todayKey, todayLabel } = useTodayKey()
+  const {
+    status: logsControllerStatus,
+    unconfirmedMessage: logsUnconfirmedMessage,
+  } = useDailyLogs()
+  const { dateState, retry: retryTodayLogs } = useDailyLogsDate(todayKey)
 
   const viewState = getHabitsViewState({ status })
+  const isHabitsAvailable =
+    viewState === 'ready' || viewState === 'unconfirmed'
+
   const invalidNotice = useMemo(
     () => getInvalidHabitsNotice(invalid),
     [invalid],
   )
-  const scheduledToday = useMemo(
+  const invalidLogsNotice = useMemo(
     () =>
-      viewState === 'ready' || viewState === 'unconfirmed'
-        ? getHabitsScheduledOn(habits, todayKey)
-        : [],
-    [viewState, habits, todayKey],
+      dateState.status === 'ready'
+        ? getInvalidLogsNotice(dateState.invalid)
+        : null,
+    [dateState.status, dateState.invalid],
   )
-  const contentState = getDashboardContentState(habits, scheduledToday)
+
+  const entries = useMemo(() => {
+    if (!isHabitsAvailable) {
+      return []
+    }
+    const logsByHabitId =
+      dateState.status === 'ready' ? dateState.logsByHabitId : {}
+    return getTrackerEntries({
+      habits,
+      logsByHabitId,
+      dateKey: todayKey,
+      todayKey,
+    })
+  }, [
+    isHabitsAvailable,
+    habits,
+    todayKey,
+    dateState.status,
+    dateState.logsByHabitId,
+  ])
+
+  const summary = useMemo(
+    () => (dateState.status === 'ready' ? getDailySummary(entries) : null),
+    [dateState.status, entries],
+  )
+
+  const contentState = getDashboardContentState(habits, entries)
 
   return (
     <div className="space-y-6">
@@ -93,7 +123,12 @@ export default function DashboardPage() {
             <HabitsUnconfirmedBanner message={unconfirmedMessage} />
           ) : null}
 
+          {logsControllerStatus === 'unconfirmed' ? (
+            <HabitsUnconfirmedBanner message={logsUnconfirmedMessage} />
+          ) : null}
+
           <HabitsInvalidNotice notice={invalidNotice} />
+          <HabitsInvalidNotice notice={invalidLogsNotice} />
 
           {contentState === 'noHabits' ? (
             <EmptyState
@@ -131,7 +166,18 @@ export default function DashboardPage() {
             </section>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ScheduledTodayCard habits={scheduledToday} todayKey={todayKey} />
+              <ScheduledTodayCard
+                entries={entries}
+                logsStatus={dateState.status}
+              />
+
+              <TodaysProgressCard
+                summary={summary}
+                logsStatus={dateState.status}
+                slowLoad={dateState.slowLoad}
+                loadError={dateState.loadError}
+                onRetry={retryTodayLogs}
+              />
 
               {PLACEHOLDER_CARDS.map((card) => (
                 <DashboardPlaceholderCard
