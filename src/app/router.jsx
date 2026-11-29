@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import LoadingState from '../components/common/LoadingState.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
 import { HabitsProvider } from '../context/HabitsContext.jsx'
+import { ProfileProvider } from '../context/ProfileContext.jsx'
 import AnalyticsPage from '../features/analytics/AnalyticsPage.jsx'
 import {
   getAuthGateDecision,
@@ -82,12 +83,14 @@ function ProtectedRouteGuard() {
     return <NoAccessPage />
   }
 
-  // Mount HabitsProvider only inside the allowed (ownerSignedIn) branch so signing out
-  // or leaving ownerSignedIn unmounts it and stops the habits controller automatically.
+  // Mount ProfileProvider and HabitsProvider only inside the allowed (ownerSignedIn)
+  // branch so signing out or leaving ownerSignedIn stops both controllers cleanly.
   return (
-    <HabitsProvider uid={user.uid} key={user.uid}>
-      <AppShell />
-    </HabitsProvider>
+    <ProfileProvider uid={user.uid} key={`profile-${user.uid}`}>
+      <HabitsProvider uid={user.uid} key={user.uid}>
+        <AppShell />
+      </HabitsProvider>
+    </ProfileProvider>
   )
 }
 

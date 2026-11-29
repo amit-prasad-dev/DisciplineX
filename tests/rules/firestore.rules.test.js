@@ -32,6 +32,11 @@ import {
   documentToHabit,
   habitToDocument,
 } from '../../src/services/habits/habitDocument.js'
+import {
+  createProfile,
+  documentToProfile,
+  profileToDocument,
+} from '../../src/services/profile/profileDocument.js'
 
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules')
 const RULES_TEXT = readFileSync(RULES_PATH, 'utf8')
@@ -73,10 +78,9 @@ function makeValidHabitDoc(overrides = {}) {
 
 function makeValidProfileDoc(overrides = {}) {
   return {
-    schemaVersion: 1,
-    timeZone: 'Asia/Kolkata',
-    createdAt: CREATED_NOW,
-    updatedAt: CREATED_NOW,
+    ...profileToDocument(
+      createProfile({ now: CREATED_NOW, timeZone: 'Asia/Kolkata' }),
+    ),
     ...overrides,
   }
 }
@@ -140,6 +144,23 @@ describe('firestore.rules', () => {
           doc(ownerDb, `users/${OWNER_UID}/habits/${domainHabit.id}`),
           firestoreDoc,
         ),
+      )
+    })
+
+    it('valid profile fixture produced via createProfile + profileToDocument passes documentToProfile and emulator create', async () => {
+      const domainProfile = createProfile({
+        now: CREATED_NOW,
+        timeZone: 'Asia/Kolkata',
+      })
+      const firestoreDoc = profileToDocument(domainProfile)
+      expect(documentToProfile(firestoreDoc)).toEqual({
+        ok: true,
+        profile: domainProfile,
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/profile/main`), firestoreDoc),
       )
     })
   })
