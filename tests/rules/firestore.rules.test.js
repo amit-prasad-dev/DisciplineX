@@ -15,11 +15,18 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseOwnerUidFromRules } from '../../scripts/rulesConfig.js'
+import { MAX_NUMERIC_VALUE } from '../../src/features/dailyTracking/dailyConstants.js'
+import {
+  buildDailyLogId,
+  saveDailyLog as buildDomainDailyLog,
+} from '../../src/features/dailyTracking/dailyLogOperations.js'
 import { HABIT_FIELD_LIMITS } from '../../src/features/habits/habitConstants.js'
 import {
   archiveHabit,
@@ -28,6 +35,10 @@ import {
   updateHabitDetails,
   updateHabitScheduleOrTarget,
 } from '../../src/features/habits/habitOperations.js'
+import {
+  dailyLogToDocument,
+  documentToDailyLog,
+} from '../../src/services/dailyLogs/dailyLogDocument.js'
 import {
   documentToHabit,
   habitToDocument,
@@ -48,7 +59,7 @@ const CREATED_NOW = '2026-05-01T08:00:00.000Z'
 const UPDATED_NOW = '2026-05-02T08:00:00.000Z'
 const LATER_NOW = '2026-05-03T08:00:00.000Z'
 
-function makeAppHabit(overrides = {}) {
+function makeAppHabit(overrides = {}, id = 'habit-fixture-1') {
   const result = createHabit(
     {
       name: 'Morning Run',
@@ -63,10 +74,33 @@ function makeAppHabit(overrides = {}) {
       targetType: 'boolean',
       ...overrides,
     },
-    { id: 'habit-fixture-1', now: CREATED_NOW },
+    { id, now: CREATED_NOW },
   )
   expect(result.ok).toBe(true)
   return result.habit
+}
+
+function makeAppDailyLog({
+  habitOverrides = {},
+  habitId = 'habitFixture1',
+  dateKey = '2026-05-01',
+  input = { completed: true },
+  now = CREATED_NOW,
+} = {}) {
+  const habit = makeAppHabit(habitOverrides, habitId)
+  const result = buildDomainDailyLog(
+    { habit, dateKey, existingLog: null, input },
+    { todayKey: dateKey, now },
+  )
+  expect(result.ok).toBe(true)
+  return result.log
+}
+
+function makeValidDailyLogDoc(overrides = {}, options = {}) {
+  return {
+    ...dailyLogToDocument(makeAppDailyLog(options)),
+    ...overrides,
+  }
 }
 
 function makeValidHabitDoc(overrides = {}) {
@@ -163,6 +197,47 @@ describe('firestore.rules', () => {
         setDoc(doc(ownerDb, `users/${OWNER_UID}/profile/main`), firestoreDoc),
       )
     })
+
+    it('valid boolean dailyLog fixture produced via createHabit + saveDailyLog + dailyLogToDocument passes documentToDailyLog and emulator create', async () => {
+      const domainLog = makeAppDailyLog()
+      const logId = buildDailyLogId(domainLog.date, domainLog.habitId)
+      const firestoreDoc = dailyLogToDocument(domainLog)
+
+      expect(documentToDailyLog(logId, firestoreDoc)).toEqual({
+        ok: true,
+        log: domainLog,
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/dailyLogs/${logId}`), firestoreDoc),
+      )
+    })
+
+    it('valid numeric dailyLog fixture (targetValueSnapshot 100000 and value 100000) via createHabit + saveDailyLog + dailyLogToDocument passes documentToDailyLog and emulator create', async () => {
+      const domainLog = makeAppDailyLog({
+        habitId: 'habitMax1',
+        habitOverrides: {
+          targetTimeLabel: null,
+          targetType: 'numeric',
+          targetValue: MAX_NUMERIC_VALUE,
+          targetUnit: 'steps',
+        },
+        input: { value: MAX_NUMERIC_VALUE },
+      })
+      const logId = buildDailyLogId(domainLog.date, domainLog.habitId)
+      const firestoreDoc = dailyLogToDocument(domainLog)
+
+      expect(documentToDailyLog(logId, firestoreDoc)).toEqual({
+        ok: true,
+        log: domainLog,
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/dailyLogs/${logId}`), firestoreDoc),
+      )
+    })
   })
 
   describe('access control & baseline paths', () => {
@@ -194,23 +269,20 @@ describe('firestore.rules', () => {
       await assertFails(getDoc(doc(ownerDb, `users/${OWNER_UID}/profile/other`)))
     })
 
-    it.each(['dailyLogs', 'challenges'])(
-      'keeps %s owner-only read/write/delete in Phase 5',
-      async (colName) => {
-        const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
-        const docRef = doc(ownerDb, `users/${OWNER_UID}/${colName}/sample-1`)
+    it('keeps challenges owner-only read/write/delete before Phase 7', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const docRef = doc(ownerDb, `users/${OWNER_UID}/challenges/sample-1`)
 
-        await assertSucceeds(setDoc(docRef, { label: `fake-${colName}` }))
-        await assertSucceeds(getDoc(docRef))
-        await assertSucceeds(updateDoc(docRef, { label: `updated-${colName}` }))
-        await assertSucceeds(deleteDoc(docRef))
-      },
-    )
+      await assertSucceeds(setDoc(docRef, { label: 'fake-challenges' }))
+      await assertSucceeds(getDoc(docRef))
+      await assertSucceeds(updateDoc(docRef, { label: 'updated-challenges' }))
+      await assertSucceeds(deleteDoc(docRef))
+    })
 
     it.each([
       ['profile', 'main', makeValidProfileDoc()],
       ['habits', 'seeded-1', makeValidHabitDoc()],
-      ['dailyLogs', 'seeded-1', { label: 'seeded' }],
+      ['dailyLogs', '2026-05-01_habitFixture1', makeValidDailyLogDoc()],
       ['challenges', 'seeded-1', { label: 'seeded' }],
     ])(
       'denies unauthenticated read, query, and write on %s',
@@ -256,7 +328,7 @@ describe('firestore.rules', () => {
     it.each([
       ['profile', 'main', makeValidProfileDoc()],
       ['habits', 'h1', makeValidHabitDoc()],
-      ['dailyLogs', 'h1', { label: 'seeded' }],
+      ['dailyLogs', '2026-05-01_habitFixture1', makeValidDailyLogDoc()],
       ['challenges', 'h1', { label: 'seeded' }],
     ])(
       'denies a signed-in non-owner on the owner %s collection',
@@ -269,6 +341,13 @@ describe('firestore.rules', () => {
         })
 
         const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore()
+        const newDocId =
+          colName === 'dailyLogs' ? '2026-05-01_habitFixture2' : 'new-1'
+        const writePayload =
+          colName === 'dailyLogs'
+            ? makeValidDailyLogDoc({ habitId: 'habitFixture2' })
+            : payload
+
         await assertFails(
           getDoc(doc(otherDb, `users/${OWNER_UID}/${colName}/${docId}`)),
         )
@@ -277,8 +356,8 @@ describe('firestore.rules', () => {
         )
         await assertFails(
           setDoc(
-            doc(otherDb, `users/${OWNER_UID}/${colName}/new-1`),
-            payload,
+            doc(otherDb, `users/${OWNER_UID}/${colName}/${newDocId}`),
+            writePayload,
           ),
         )
       },
@@ -290,6 +369,10 @@ describe('firestore.rules', () => {
           doc(ctx.firestore(), `users/${OTHER_UID}/habits/h1`),
           makeValidHabitDoc(),
         )
+        await setDoc(
+          doc(ctx.firestore(), `users/${OTHER_UID}/dailyLogs/2026-05-01_habitFixture1`),
+          makeValidDailyLogDoc(),
+        )
       })
 
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
@@ -298,6 +381,15 @@ describe('firestore.rules', () => {
         setDoc(
           doc(ownerDb, `users/${OTHER_UID}/habits/h2`),
           makeValidHabitDoc(),
+        ),
+      )
+      await assertFails(
+        getDoc(doc(ownerDb, `users/${OTHER_UID}/dailyLogs/2026-05-01_habitFixture1`)),
+      )
+      await assertFails(
+        setDoc(
+          doc(ownerDb, `users/${OTHER_UID}/dailyLogs/2026-05-01_habitFixture2`),
+          makeValidDailyLogDoc({ habitId: 'habitFixture2' }),
         ),
       )
     })
@@ -526,6 +618,34 @@ describe('firestore.rules', () => {
         },
       ],
       [
+        'first version numeric targetValue at MAX_NUMERIC_VALUE (100000)',
+        {
+          targetTimeLabel: null,
+          versions: [
+            makeVersion({
+              targetType: 'numeric',
+              targetValue: MAX_NUMERIC_VALUE,
+              targetUnit: 'steps',
+            }),
+          ],
+        },
+      ],
+      [
+        'last version numeric targetValue at MAX_NUMERIC_VALUE (100000)',
+        {
+          targetTimeLabel: null,
+          versions: [
+            makeVersion(),
+            makeVersion({
+              effectiveFrom: '2026-05-02',
+              targetType: 'numeric',
+              targetValue: MAX_NUMERIC_VALUE,
+              targetUnit: 'steps',
+            }),
+          ],
+        },
+      ],
+      [
         'versions at max limit (400)',
         {
           startDate: '2026-01-01',
@@ -692,6 +812,19 @@ describe('firestore.rules', () => {
         }),
       ],
       [
+        'first version numeric targetValue above MAX_NUMERIC_VALUE (100000.01)',
+        makeValidHabitDoc({
+          targetTimeLabel: null,
+          versions: [
+            makeVersion({
+              targetType: 'numeric',
+              targetValue: MAX_NUMERIC_VALUE + 0.01,
+              targetUnit: 'pages',
+            }),
+          ],
+        }),
+      ],
+      [
         'first version daily with weekdays',
         makeValidHabitDoc({
           versions: [
@@ -781,6 +914,21 @@ describe('firestore.rules', () => {
               effectiveFrom: '2026-05-02',
               targetType: 'numeric',
               targetValue: null,
+              targetUnit: 'mins',
+            }),
+          ],
+        }),
+      ],
+      [
+        'last version numeric targetValue above MAX_NUMERIC_VALUE (100000.01)',
+        makeValidHabitDoc({
+          targetTimeLabel: null,
+          versions: [
+            makeVersion(),
+            makeVersion({
+              effectiveFrom: '2026-05-02',
+              targetType: 'numeric',
+              targetValue: MAX_NUMERIC_VALUE + 0.01,
               targetUnit: 'mins',
             }),
           ],
@@ -975,6 +1123,434 @@ describe('firestore.rules', () => {
 
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
       await assertFails(deleteDoc(doc(ownerDb, `users/${OWNER_UID}/profile/main`)))
+    })
+  })
+
+  describe('dailyLogs allowed reads & writes', () => {
+    it('allows creating a boolean daily log with completed true and false', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+
+      const trueDoc = makeValidDailyLogDoc({}, { habitId: 'habitBoolT', input: { completed: true } })
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitBoolT`),
+          trueDoc,
+        ),
+      )
+
+      const falseDoc = makeValidDailyLogDoc({}, { habitId: 'habitBoolF', input: { completed: false } })
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitBoolF`),
+          falseDoc,
+        ),
+      )
+    })
+
+    it.each([
+      ['below target', 2],
+      ['at target', 5],
+      ['above target', 8],
+    ])('allows creating numeric daily log %s', async (_label, value) => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const habitId = `habitNum${value}`
+      const logDoc = makeValidDailyLogDoc(
+        {},
+        {
+          habitId,
+          habitOverrides: {
+            targetTimeLabel: null,
+            targetType: 'numeric',
+            targetValue: 5,
+            targetUnit: 'pages',
+          },
+          input: { value },
+        },
+      )
+
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_${habitId}`),
+          logDoc,
+        ),
+      )
+    })
+
+    it('allows toggling a boolean daily log false then true on update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitToggle1`,
+      )
+
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitToggle1' })),
+      )
+      await assertSucceeds(
+        updateDoc(ref, { completed: false, updatedAt: UPDATED_NOW }),
+      )
+      await assertSucceeds(
+        updateDoc(ref, { completed: true, updatedAt: LATER_NOW }),
+      )
+    })
+
+    it('allows updating a numeric daily log value and recomputed completed flag', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitNumUpd1`,
+      )
+      const initialDoc = makeValidDailyLogDoc(
+        {},
+        {
+          habitId: 'habitNumUpd1',
+          habitOverrides: {
+            targetTimeLabel: null,
+            targetType: 'numeric',
+            targetValue: 5,
+            targetUnit: 'km',
+          },
+          input: { value: 2 },
+        },
+      )
+
+      await assertSucceeds(setDoc(ref, initialDoc))
+      await assertSucceeds(
+        updateDoc(ref, {
+          value: 5,
+          completed: true,
+          updatedAt: UPDATED_NOW,
+        }),
+      )
+    })
+
+    it.each([
+      [
+        'value and targetValueSnapshot at MAX_NUMERIC_VALUE (100000)',
+        'habitMaxVal',
+        {
+          habitId: 'habitMaxVal',
+          targetTypeSnapshot: 'numeric',
+          targetValueSnapshot: MAX_NUMERIC_VALUE,
+          targetUnitSnapshot: 'steps',
+          value: MAX_NUMERIC_VALUE,
+          completed: true,
+        },
+      ],
+      [
+        'nameSnapshot at max limit (80)',
+        'habitMaxName',
+        {
+          habitId: 'habitMaxName',
+          nameSnapshot: 'n'.repeat(HABIT_FIELD_LIMITS.nameMaxLength),
+        },
+      ],
+      [
+        'targetUnitSnapshot at max limit (30)',
+        'habitMaxUnit',
+        {
+          habitId: 'habitMaxUnit',
+          targetTypeSnapshot: 'numeric',
+          targetValueSnapshot: 1,
+          targetUnitSnapshot: 'u'.repeat(HABIT_FIELD_LIMITS.targetUnitMaxLength),
+          value: 1,
+          completed: true,
+        },
+      ],
+    ])('allows daily log with %s', async (_label, habitId, overrides) => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_${habitId}`),
+          makeValidDailyLogDoc(overrides),
+        ),
+      )
+    })
+
+    it('allows the owner to query dailyLogs with where("date", "==", ...)', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitQ1`),
+          makeValidDailyLogDoc({}, { habitId: 'habitQ1' }),
+        ),
+      )
+
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(ownerDb, `users/${OWNER_UID}/dailyLogs`),
+            where('date', '==', '2026-05-01'),
+          ),
+        ),
+      )
+    })
+  })
+
+  describe('dailyLogs create denials', () => {
+    const validNumOverrides = {
+      habitId: 'habitNumBad',
+      targetTypeSnapshot: 'numeric',
+      targetValueSnapshot: 10,
+      targetUnitSnapshot: 'mins',
+      value: 10,
+      completed: true,
+    }
+
+    it.each([
+      [
+        'missing required key',
+        '2026-05-01_habitFixture1',
+        omitKey(makeValidDailyLogDoc(), 'updatedAt'),
+      ],
+      [
+        'extra unknown key',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ note: 'extra' }),
+      ],
+      [
+        'stored id key included',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ id: '2026-05-01_habitFixture1' }),
+      ],
+      [
+        'wrong schemaVersion',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ schemaVersion: 2 }),
+      ],
+      [
+        'habitId with underscore',
+        '2026-05-01_habit_1',
+        makeValidDailyLogDoc({ habitId: 'habit_1' }),
+      ],
+      [
+        'habitId empty',
+        '2026-05-01_',
+        makeValidDailyLogDoc({ habitId: '' }),
+      ],
+      [
+        'habitId 129 chars',
+        `2026-05-01_${'a'.repeat(129)}`,
+        makeValidDailyLogDoc({ habitId: 'a'.repeat(129) }),
+      ],
+      [
+        'habitId with hyphen symbol',
+        '2026-05-01_habit-1',
+        makeValidDailyLogDoc({ habitId: 'habit-1' }),
+      ],
+      [
+        'bad date format',
+        '2026/05/01_habitFixture1',
+        makeValidDailyLogDoc({ date: '2026/05/01' }),
+      ],
+      [
+        'doc id not equal to date_habitId',
+        '2026-05-01_otherHabit',
+        makeValidDailyLogDoc(),
+      ],
+      [
+        'completed not a boolean',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ completed: 'true' }),
+      ],
+      [
+        'nameSnapshot empty',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ nameSnapshot: '' }),
+      ],
+      [
+        'nameSnapshot 81 chars',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({
+          nameSnapshot: 'n'.repeat(HABIT_FIELD_LIMITS.nameMaxLength + 1),
+        }),
+      ],
+      [
+        'bad targetTypeSnapshot',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ targetTypeSnapshot: 'time' }),
+      ],
+      [
+        'boolean with non-null value',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ value: 1 }),
+      ],
+      [
+        'boolean with non-null targetValueSnapshot',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ targetValueSnapshot: 1 }),
+      ],
+      [
+        'boolean with non-null targetUnitSnapshot',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({ targetUnitSnapshot: 'mins' }),
+      ],
+      [
+        'numeric with null value',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, value: null, completed: false }),
+      ],
+      [
+        'numeric completed true while value < target',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, value: 5, completed: true }),
+      ],
+      [
+        'numeric completed false while value >= target',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, value: 10, completed: false }),
+      ],
+      [
+        'numeric value negative',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, value: -1, completed: false }),
+      ],
+      [
+        'numeric value above MAX_NUMERIC_VALUE (100000.01)',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({
+          ...validNumOverrides,
+          value: MAX_NUMERIC_VALUE + 0.01,
+          completed: true,
+        }),
+      ],
+      [
+        'numeric targetValueSnapshot zero',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, targetValueSnapshot: 0 }),
+      ],
+      [
+        'numeric targetValueSnapshot above MAX_NUMERIC_VALUE (100000.01)',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({
+          ...validNumOverrides,
+          targetValueSnapshot: MAX_NUMERIC_VALUE + 0.01,
+          value: MAX_NUMERIC_VALUE,
+          completed: false,
+        }),
+      ],
+      [
+        'numeric targetUnitSnapshot empty string',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({ ...validNumOverrides, targetUnitSnapshot: '' }),
+      ],
+      [
+        'numeric targetUnitSnapshot 31 chars',
+        '2026-05-01_habitNumBad',
+        makeValidDailyLogDoc({
+          ...validNumOverrides,
+          targetUnitSnapshot: 'u'.repeat(HABIT_FIELD_LIMITS.targetUnitMaxLength + 1),
+        }),
+      ],
+      [
+        'bad createdAt format',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({
+          createdAt: '2026-05-01T08:00:00Z',
+          updatedAt: '2026-05-01T08:00:00Z',
+        }),
+      ],
+      [
+        'createdAt != updatedAt on create',
+        '2026-05-01_habitFixture1',
+        makeValidDailyLogDoc({
+          createdAt: CREATED_NOW,
+          updatedAt: UPDATED_NOW,
+        }),
+      ],
+    ])('denies daily log create when %s', async (_label, logId, invalidDoc) => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertFails(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/dailyLogs/${logId}`), invalidDoc),
+      )
+    })
+  })
+
+  describe('dailyLogs update & delete denials', () => {
+    it('denies changing createdAt on daily log update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitU1`)
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitU1' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, { createdAt: UPDATED_NOW, updatedAt: LATER_NOW }),
+      )
+    })
+
+    it('denies moving updatedAt backwards on daily log update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitU2`)
+      await assertSucceeds(
+        setDoc(
+          ref,
+          makeValidDailyLogDoc({}, { habitId: 'habitU2', now: UPDATED_NOW }),
+        ),
+      )
+
+      await assertFails(
+        updateDoc(ref, { completed: false, updatedAt: CREATED_NOW }),
+      )
+    })
+
+    it('denies changing nameSnapshot on daily log update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitU3`)
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitU3' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, { nameSnapshot: 'Renamed', updatedAt: UPDATED_NOW }),
+      )
+    })
+
+    it('denies changing date while keeping the same document id on update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitU4`)
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitU4' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, { date: '2026-05-02', updatedAt: UPDATED_NOW }),
+      )
+    })
+
+    it('denies changing habitId while keeping the same document id on update', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitU5`)
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitU5' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, { habitId: 'habitOther', updatedAt: UPDATED_NOW }),
+      )
+    })
+
+    it('denies deleting a daily log for both owner and non-owner', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDel1`),
+          makeValidDailyLogDoc({}, { habitId: 'habitDel1' }),
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore()
+
+      await assertFails(
+        deleteDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDel1`),
+        ),
+      )
+      await assertFails(
+        deleteDoc(
+          doc(otherDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDel1`),
+        ),
+      )
     })
   })
 })

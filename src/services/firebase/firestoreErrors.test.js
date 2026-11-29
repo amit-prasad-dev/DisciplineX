@@ -48,6 +48,7 @@ describe('isAmbiguousFirestoreError', () => {
     'unimplemented',
     'invalid-argument-local',
     'invalid-habit-document',
+    'invalid-daily-log-document',
     'firestore/permission-denied',
   ])('treats %s as a definite rejection (not ambiguous)', (code) => {
     expect(isAmbiguousFirestoreError({ code })).toBe(false)
@@ -104,6 +105,7 @@ describe('mapFirestoreError', () => {
     ['unimplemented', DEFINITE_SAVE_GENERIC_MSG],
     ['invalid-argument-local', DEFINITE_SAVE_GENERIC_MSG],
     ['invalid-habit-document', DEFINITE_SAVE_GENERIC_MSG],
+    ['invalid-daily-log-document', DEFINITE_SAVE_GENERIC_MSG],
   ])(
     'maps definite save error %s to state the change was not saved and never mentions reload',
     (code, expectedMessage) => {

@@ -28,7 +28,7 @@ function normalizeOptionalString(value, fieldLabel, maxLength, errors, fieldKey)
   return trimmed
 }
 
-function isValidDateKey(value) {
+export function isValidDateKey(value) {
   if (typeof value !== 'string') {
     return false
   }
@@ -263,11 +263,11 @@ const MAX_STORED_VERSIONS = 400
 const VALID_STATUS_SET = new Set(Object.values(HABIT_STATUSES))
 const STRICT_ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
-function isPlainObject(value) {
+export function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-function hasExactKeys(obj, expectedKeys, allowedKeySet) {
+export function hasExactKeys(obj, expectedKeys, allowedKeySet) {
   const keys = Object.keys(obj)
   for (const key of keys) {
     if (!allowedKeySet.has(key)) {
@@ -282,7 +282,7 @@ function hasExactKeys(obj, expectedKeys, allowedKeySet) {
   return { ok: true }
 }
 
-function isCanonicalOptionalString(value, maxLength) {
+export function isCanonicalOptionalString(value, maxLength) {
   if (value === null) {
     return true
   }
@@ -294,7 +294,7 @@ function isCanonicalOptionalString(value, maxLength) {
   )
 }
 
-function isStrictIsoUtcTimestamp(value) {
+export function isStrictIsoUtcTimestamp(value) {
   if (typeof value !== 'string' || !STRICT_ISO_UTC_PATTERN.test(value)) {
     return false
   }

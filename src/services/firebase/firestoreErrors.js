@@ -51,6 +51,7 @@ const DEFINITE_CODES = new Set([
   'unimplemented',
   'invalid-argument-local',
   'invalid-habit-document',
+  'invalid-daily-log-document',
 ])
 
 const AMBIGUOUS_CODES = new Set([

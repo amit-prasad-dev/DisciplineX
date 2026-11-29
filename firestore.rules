@@ -66,6 +66,8 @@ service cloud.firestore {
             v.targetType == 'numeric'
             && v.targetValue is number
             && v.targetValue > 0
+            // Mirrors MAX_NUMERIC_VALUE (100000) in habitConstants.js.
+            && v.targetValue <= 100000
             && isOptionalString(v.targetUnit, 30)
           )
         );
@@ -137,6 +139,68 @@ service cloud.firestore {
         && isIsoUtcTimestamp(data.updatedAt);
     }
 
+    function validDailyLogDocument(data, logId) {
+      return data.keys().hasOnly([
+          'schemaVersion',
+          'habitId',
+          'date',
+          'completed',
+          'value',
+          'nameSnapshot',
+          'targetTypeSnapshot',
+          'targetValueSnapshot',
+          'targetUnitSnapshot',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion',
+          'habitId',
+          'date',
+          'completed',
+          'value',
+          'nameSnapshot',
+          'targetTypeSnapshot',
+          'targetValueSnapshot',
+          'targetUnitSnapshot',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.schemaVersion is int
+        && data.schemaVersion == 1
+        && data.habitId is string
+        && data.habitId.matches('^[A-Za-z0-9]{1,128}$')
+        && isDateKey(data.date)
+        && logId == data.date + '_' + data.habitId
+        && data.completed is bool
+        && data.nameSnapshot is string
+        && data.nameSnapshot.size() >= 1
+        && data.nameSnapshot.size() <= 80
+        && data.targetTypeSnapshot in ['boolean', 'numeric']
+        && (
+          (
+            data.targetTypeSnapshot == 'boolean'
+            && data.value == null
+            && data.targetValueSnapshot == null
+            && data.targetUnitSnapshot == null
+          )
+          || (
+            data.targetTypeSnapshot == 'numeric'
+            && data.value is number
+            && data.value >= 0
+            // Mirrors MAX_NUMERIC_VALUE (100000) in dailyConstants.js.
+            && data.value <= 100000
+            && data.targetValueSnapshot is number
+            && data.targetValueSnapshot > 0
+            && data.targetValueSnapshot <= 100000
+            && isOptionalString(data.targetUnitSnapshot, 30)
+            && data.completed == (data.value >= data.targetValueSnapshot)
+          )
+        )
+        && isIsoUtcTimestamp(data.createdAt)
+        && isIsoUtcTimestamp(data.updatedAt);
+    }
+
     // Profile is restricted to users/{uid}/profile/main only; deletes stay denied.
     match /users/{uid}/profile/main {
       allow read: if isAuthorizedOwner(uid);
@@ -164,11 +228,22 @@ service cloud.firestore {
           || request.resource.data.versions[0] == resource.data.versions[0]);
     }
 
-    // Phase 6/7 will add schema validation for dailyLogs and challenges; the app does not write here yet.
+    // Daily logs are never deleted by the app; uncheck sets completed to false.
+    // Known limits: habit existence, whether date is scheduled or not in the future,
+    // and canonical formatting beyond what rules can express remain app-side checks.
     match /users/{uid}/dailyLogs/{logId} {
-      allow read, write: if isAuthorizedOwner(uid);
+      allow read: if isAuthorizedOwner(uid);
+      allow create: if isAuthorizedOwner(uid)
+        && validDailyLogDocument(request.resource.data, logId)
+        && request.resource.data.createdAt == request.resource.data.updatedAt;
+      allow update: if isAuthorizedOwner(uid)
+        && validDailyLogDocument(request.resource.data, logId)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt >= resource.data.updatedAt
+        && request.resource.data.nameSnapshot == resource.data.nameSnapshot;
     }
 
+    // Phase 7 will add schema validation for challenges; the app does not write here yet.
     match /users/{uid}/challenges/{challengeId} {
       allow read, write: if isAuthorizedOwner(uid);
     }
