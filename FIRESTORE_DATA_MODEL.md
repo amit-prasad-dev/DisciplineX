@@ -52,6 +52,9 @@ Allowed fields (`firestore.rules` rejects extra keys, mirrors `HABIT_FIELD_LIMIT
 - `startDate`: string (`YYYY-MM-DD`; editable only while in the future; moving it moves the initial version's `effectiveFrom`)
 - `endDate`: string (`YYYY-MM-DD`) or `null`
 - `status`: enum `'active' | 'archived'` (must be `'active'` on create)
+- `archivePeriods`: array (required on every Phase 7+ habit create and update via `hasAll`, max `50` items; legacy pre-Phase-7 documents stored without `archivePeriods` are read as `[]` only in that legacy-read path and receive `archivePeriods` on their next save), each item containing:
+  - `from`: string (`YYYY-MM-DD`, set to `todayKey` on archive)
+  - `to`: string (`YYYY-MM-DD >= from`, set to `todayKey` on restore) or `null` while archived
 - `versions`: non-empty array (`1 <= versions.size() <= 400` in rules) of effective-dated schedule/target versions ordered by `effectiveFrom` ascending, each containing:
   - `effectiveFrom`: string (`YYYY-MM-DD`; initial version matches `startDate`)
   - `frequencyType`: `daily | selected_weekdays`
@@ -62,7 +65,7 @@ Allowed fields (`firestore.rules` rejects extra keys, mirrors `HABIT_FIELD_LIMIT
 - `createdAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, immutable after creation; equal to `updatedAt` on create; audit only)
 - `updatedAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`; non-decreasing on update; audit only)
 
-Note: Firestore Security Rules mirror these bounds (`80`, `300`, `40`, `40`, `30`, `1–64` on `timeZone`, `<= 100000` on habit `targetValue` and `dailyLogs`, `1 <= versions.size() <= 400`), validate top-level habit keys, types, enums, `YYYY-MM-DD` / ISO shapes, and validate `versions[0]` and `versions[versions.size() - 1]`. Rules cannot loop over middle elements of `versions`, enforce 2-decimal precision, check Monday-first ordering, verify real calendar date validity (e.g. `"2026-13-45"` matches shape), check IANA time-zone membership, or count documents for the `100`-habit cap; those checks remain enforced by the app/domain layer.
+Note: Firestore Security Rules mirror these bounds (`80`, `300`, `40`, `40`, `30`, `1–64` on `timeZone`, `<= 100000` on habit `targetValue` and `dailyLogs`, `1 <= versions.size() <= 400`, `archivePeriods.size() <= 50`), validate top-level habit keys (`archivePeriods` required in `hasAll` for Phase 7+ writes; omitted legacy reads handled app-side), types, enums, `YYYY-MM-DD` / ISO shapes, and validate boundary elements (`versions[0]`, `versions[versions.size() - 1]`, and first/last `archivePeriods` items). Rules cannot loop over middle elements of `versions` or `archivePeriods`, enforce 2-decimal precision, check Monday-first ordering, verify real calendar date validity (e.g. `"2026-13-45"` matches shape), check IANA time-zone membership, or count documents for the `100`-habit cap; those checks remain enforced by the app/domain layer.
 
 Changing `name`, `description`, `category`, `icon`, or `targetTimeLabel` updates metadata in place without creating a new version. Changing schedule (`frequencyType`, `scheduledWeekdays`) or target (`targetType`, `targetValue`, `targetUnit`) uses `effectiveFrom` equal to today's local date key (`YYYY-MM-DD`; no backdating or future `effectiveFrom` in MVP); switching `targetType` from `boolean` to `numeric` clears `targetTimeLabel` to `null`. If `effectiveFrom` matches the current latest version's `effectiveFrom`, or if `startDate` is still in the future, that version is replaced in place; otherwise a new version is appended. Today's evaluation uses the new version (today is still open), while past dates evaluate against the latest version where `effectiveFrom <= date` without rewriting prior versions or recalculating historical logs.
 
@@ -72,7 +75,7 @@ ID format: `{date}_{habitId}` (for example `2026-11-29_abc123`), where `date` is
 
 Path: `users/{uid}/dailyLogs/{date_habitId}`
 
-Daily logs are never deleted by the app (`firestore.rules` denies deletion); unchecking sets `completed` to `false` (numeric habits retain their partial `value`). Daily states (`Completed`, `Missed`, `Pending`, `Upcoming`, `Not scheduled`) are **derived** by one pure function and never stored. Note fields are out of Phase 6 scope. Because the document ID starts with `YYYY-MM-DD_`, later phases can still run prefix-range queries without a composite index.
+Daily logs are never deleted by the app (`firestore.rules` denies deletion); unchecking sets `completed` to `false` (numeric habits retain their partial `value`). Daily states (`Completed`, `Missed`, `Pending`, `Upcoming`, `Not scheduled`) are **derived** by one pure function and never stored. Note fields are out of scope. In Phase 7, the entire `dailyLogs` collection is loaded once per session via one `getDocs` query into one shared in-memory cache (~1,800 documents/year at 5 habits logged daily; revisit near ~5,000 logs using `{date}_{habitId}` prefix-range queries, which stay composite-index-free).
 
 Allowed fields (`firestore.rules` rejects extra keys, enforces `logId == date + '_' + habitId`, mirrors `HABIT_FIELD_LIMITS` / `0..100000` bounds, and validates `schemaVersion == 1`):
 - `schemaVersion`: number (`1`)
@@ -91,32 +94,32 @@ Snapshots preserve historical context: `nameSnapshot` records the habit's name w
 
 ## 6. Challenge document
 
-Path: `users/{uid}/challenges/{challengeId}`
+Path: `users/{uid}/challenges/{challengeId}` (IDs generated client-side via `doc(collection(...)).id`; `id` is set from `docSnap.id` on read and not stored inside the document; never deleted — `firestore.rules` denies deletion). Maximum `50` challenges per user (enforced app-side).
 
-Suggested fields:
-- `title`: string
-- `description`: string, optional
-- `startDate`: string (`YYYY-MM-DD`)
-- `endDate`: string (`YYYY-MM-DD`)
-- `durationDays`: integer
-- `status`: `planned | active | completed | abandoned`
-- `successRule`: structured object describing how a successful day is calculated
-- `linkedHabitIds`: array of habit IDs, optional
-- `createdAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 7)
-- `updatedAt`: ISO 8601 string (audit only; same convention as profile and habits — designed in Phase 7)
-- `extendedFromEndDate`: string or null
-- `extensionHistory`: array of objects with old/new end dates and ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`), if size remains reasonable — designed in Phase 7
+Allowed fields (`schemaVersion: 1`, `firestore.rules` rejects extra keys and requires all fields):
+- `schemaVersion`: number (`1`)
+- `title`: string, required (`1–80` chars, trimmed; immutable after creation)
+- `description`: non-empty string (`1–300` chars) or `null` (canonical stored form for none is `null`, never `""`; immutable after creation)
+- `startDate`: string (`YYYY-MM-DD`; app enforces `todayKey..todayKey+365` on create; immutable after creation)
+- `durationDays`: integer (`1..365` at creation app-side, `1..730` total in rules and across extensions; stores the current total duration so `endDate = startDate + durationDays - 1` always holds app-side)
+- `endDate`: string (`YYYY-MM-DD`; rules enforce `endDate >= startDate` without date arithmetic, while app enforces `endDate == startDate + durationDays - 1` and `newEndDate > previousEndDate` on extensions)
+- `status`: enum `'active' | 'abandoned'` (must be `'active'` on create; once `'abandoned'`, no field on the challenge can be updated again; `upcoming`, `in progress`, `succeeded`, `not succeeded`, and `no eligible days` are derived and never stored)
+- `successRule`: map, immutable after creation, either `{ type: 'allDays' }` or `{ type: 'minPercent', percent }` (`percent` integer `50..100`)
+- `linkedHabitIds`: array of `1–20` habit IDs (`^[A-Za-z0-9]{1,128}$`, `active` at creation; immutable after creation)
+- `extensionHistory`: array (max `50` entries, initially `[]`) of `{ previousEndDate, newEndDate, extendedAt }` (`YYYY-MM-DD`, `YYYY-MM-DD > previousEndDate`, ISO 8601 UTC string)
+- `createdAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, immutable after creation; equal to `updatedAt` on create; audit only)
+- `updatedAt`: ISO 8601 string (`YYYY-MM-DDTHH:mm:ss.sssZ`, non-decreasing on update; audit only)
 
-Do not store every derived chart value in the challenge document. Derive progress from daily records unless profiling proves otherwise.
+Update mutability: only `endDate`, `durationDays`, `status`, `extensionHistory`, and `updatedAt` may change on update; `startDate`, `title`, `description`, `successRule`, `linkedHabitIds`, and `createdAt` are immutable, and an `'abandoned'` challenge cannot change again. Do not store every derived chart value in the challenge document. Derive progress from daily records unless profiling proves otherwise.
 
 ## 7. Indexes
 
 Create composite indexes only when Firestore reports they are required by real queries. Document each required index and its purpose in the repository.
-In Phase 6, `dailyLogs` uses single-field equality queries (`where('date', '==', dateKey)`), which require no custom composite index.
+In Phase 7, `habits`, `dailyLogs`, and `challenges` are each loaded via a single collection `getDocs` read with no `where` or `orderBy` clauses, requiring no custom composite index.
 
 ## 8. Schema evolution
 
-- Store `schemaVersion: 1` on `profile/main`, `habits`, and `dailyLogs` documents (validated by rules), and increment if future migrations become necessary.
+- Store `schemaVersion: 1` on `profile/main`, `habits`, `dailyLogs`, and `challenges` documents (validated by rules), and increment if future migrations become necessary.
 - Validate incoming form data before writing.
 - Handle missing optional fields when reading older documents.
 - Never assume all historical documents have the newest shape.

@@ -35,11 +35,12 @@ Initially, one individual uses the application to track personal routines, learn
 
 ### 5.1 Dashboard
 - Show the current local date.
-- Show active habit count, completed habits (`"N of M completed so far today"` on `"Today's progress"`, or `"No habits scheduled today"` when active habits exist with none scheduled today, in Phase 6), today's completion percentage (Phases 7/8), and current streak summary (Phase 7/8).
-- Show today's scheduled active habits (`Completed` or `Pending` state with text + icon, read-only in Phase 6; marking happens on Daily Tracker).
-- Show a recent activity or weekly overview (`"—"` placeholder in Phase 6 until Phase 7).
-- Show an active challenge summary when one exists (`"—"` placeholder in Phase 6 until Phase 7).
-- Provide clear empty states when there are no habits or logs.
+- Show `"Today's progress"` as a count (`"N of M completed so far today"`, or `"No habits scheduled today"` when active habits exist with none scheduled today, without percentages; charts and weekly/monthly trends stay in Phase 8).
+- Show `"Streaks"` (`current` and `longest` streak in scheduled days for each active habit in Phase 7).
+- Show today's scheduled active habits (`Completed` or `Pending` state with text + icon, read-only; marking happens on Daily Tracker).
+- Show `"Weekly overview"` (current Monday-to-Sunday week with one aggregate state per day using text + icon in Phase 7).
+- Show `"Active challenge"` (the `in progress` challenge with the earliest `endDate`, else the `upcoming` one with the earliest `startDate`, displaying title, `"Day X of N"`, days completed, and the rule, or neutral `"—"` with a `"Create a challenge"` link).
+- Provide clear empty states when there are no habits or logs, and show `"Loading…"` or `"—"` in the four log-dependent cards with one shared Dashboard `Retry` banner when history fails to load (`Scheduled today` lists habit names without state badges).
 
 ### 5.2 Habit management
 A user can:
@@ -68,23 +69,21 @@ Habit deletion should not erase historical logs. Prefer archive/soft-delete beha
 - Allow the user to inspect the records behind a statistic.
 
 ### 5.5 Calendar
-- Show daily completion status.
+- Show a Monday-first month grid with one aggregate completion state per day (`All completed`, `Some completed`, `None completed` for a closed day, `Pending` for today, `Upcoming`, `No habits scheduled`) using neutral text + icon (never color alone).
 - Allow navigation between months.
-- Selecting a date opens that day's habit records.
+- Selecting a date displays a view-only list of that day's eligible habits (including archived habits on dates they were eligible per `archivePeriods`, labeled `"Archived habit"`) and their derived states, plus an `"Open in Daily Tracker"` link (no editing in Calendar).
 - Use accessible labels; do not rely on color alone.
 
 ### 5.6 Challenges
-- Create a challenge with title, description, start date, and duration.
-- Support presets such as 30, 45, 60, 75, 90, 100, and 120 days, plus a custom duration.
-- Show elapsed days, remaining days, and progress.
-- Preserve existing challenge history if the end date is extended.
-- Do not imply that a challenge day is successful unless its defined completion condition is met.
-- The exact challenge completion condition must be selected when creating the challenge (for example, complete all linked habits or complete a chosen daily checklist). Do not assume one universal rule.
+- Create a challenge with title (`1–80` trimmed), optional description (`1–300` or `null`), start date (`todayKey` to `todayKey + 365`), duration (presets `30`, `45`, `60`, `75`, `90`, `100`, `120` days or custom `1` to `365` whole days; `endDate = startDate + durationDays - 1`), and `1` to `20` `active` linked habits (max `50` challenges per user).
+- Choose the success rule at creation: either `"every day, every linked habit completed"` (`{ type: "allDays" }`) or `"at least X% completed"` (`{ type: "minPercent", percent: <integer 50..100> }`).
+- Store status as `'active'` or `'abandoned'` only (abandon instead of deleting; immutable once abandoned) and derive lifecycle states (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`), `"Day X of N"`, `"Days completed"` (closed days with all eligible linked habits completed, plus current rate for `minPercent`), without resolving an outcome early before `endDate` closes or claiming success merely because `endDate` passed.
+- Allow extending an un-abandoned challenge anytime (including after `endDate` passes) with `newEndDate > previousEndDate` and total `durationDays <= 730`, updating `durationDays` and `endDate`, appending `{ previousEndDate, newEndDate, extendedAt }` to `extensionHistory` (max `50`), and preserving all prior progress.
 
 ### 5.7 Theme and settings
 - Support light, dark, and system theme preference.
 - Persist the selected preference.
-- Provide a setting for the user's time zone.
+- Display the stored profile time zone read-only (`DEFAULT_TIME_ZONE` `'Asia/Kolkata'` continues to govern `todayKey` in Phase 7; time-zone editing remains deferred).
 - Provide a way to review account/data settings when authentication is introduced.
 
 ### 5.8 Future modules (not part of the first MVP)

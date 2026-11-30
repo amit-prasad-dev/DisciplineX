@@ -14,14 +14,16 @@ This document is the source of truth for progress calculations. UI labels and ch
 
 ## 2. Daily habit states
 
-Daily states are **derived by one pure function** (reused across Daily Tracker, Dashboard, and later Calendar, streaks, and analytics) and are never stored in Firestore. State is derived from the log's stored `completed` flag; `completed` is recomputed from `value >= effectiveTargetValue` only when that log is saved again.
+Daily states are **derived by one pure function** (reused across Daily Tracker, Dashboard, Calendar, streaks, challenges, and analytics) and are never stored in Firestore. State is derived from the log's stored `completed` flag; `completed` is recomputed from `value >= effectiveTargetValue` only when that log is saved again.
+
+Daily Tracker and Dashboard (`Scheduled today`, `Today's progress`, and `Streaks`) evaluate `active` habits only (omitting habits whose `status` is `'archived'`). By contrast, **Calendar, statistics (`stats`), and challenges include archived habits for the dates they were eligible** (historical eligibility comes from `archivePeriods` plus `startDate`/`endDate`/schedule, never from current `status`, subject to the pre-Phase-7 legacy limitation in Section 6).
 
 For a habit on a `date` relative to `todayKey`:
-- **Completed:** The habit is scheduled on `date` and its log has `completed == true`.
-- **Missed:** The habit is scheduled on `date`, the day has closed (`date < todayKey`), and there is no log with `completed == true`.
-- **Pending:** The habit is scheduled on `date`, the day is still open (`date == todayKey`), and there is no log with `completed == true`.
-- **Upcoming:** The habit is scheduled on `date` in the future (`date > todayKey`; view-only).
-- **Not scheduled:** The habit is not scheduled on `date`.
+- **Completed:** The habit is scheduled and eligible on `date` and its log has `completed == true`.
+- **Missed:** The habit is scheduled and eligible on `date`, the day has closed (`date < todayKey`), and there is no log with `completed == true`.
+- **Pending:** The habit is scheduled and eligible on `date`, the day is still open (`date == todayKey`), and there is no log with `completed == true`.
+- **Upcoming:** The habit is scheduled and eligible on `date` in the future (`date > todayKey`; view-only).
+- **Not scheduled:** The habit is not scheduled on `date` or `date` falls inside an `archivePeriods` `[from, to)` exclusion interval.
 
 If a log exists for a date where the habit is no longer scheduled (which can only occur for `todayKey` if today's schedule is edited after logging), the derived state is **Not scheduled**, the entry is excluded from lists and counts, and the stored log is left untouched.
 
@@ -39,17 +41,33 @@ Rules:
 - Decide and document whether the current in-progress day is included; recommended default is to show it separately and exclude it from the completed-period denominator until day close.
 - If there are zero eligible scheduled opportunities, show `—` or an empty state, not 0%.
 
-For a daily dashboard in Phase 6, `"Today's progress"` shows a count (`"N of M completed so far today"` for active scheduled habits, clearly labelled as today and still in progress, with no percentage; `"No habits scheduled today"` when active habits exist and none are scheduled today — never `"0 of 0"`), and Daily Tracker shows `"N of M completed"` for the selected date. Daily completion-rate percentages arrive in Phases 7/8.
+For a daily dashboard in Phase 6, `"Today's progress"` shows a count (`"N of M completed so far today"` for active scheduled habits, clearly labelled as today and still in progress, with no percentage; `"No habits scheduled today"` when active habits exist and none are scheduled today — never `"0 of 0"`), and Daily Tracker shows `"N of M completed"` for the selected date.
+In Phase 7, pure stats helpers (`src/features/stats/`) compute per-habit `currentStreak`, `longestStreak`, and `completionRate` across scheduled and eligible days (excluding `archivePeriods` `[from, to)`):
+- `completionRate` evaluates **eligible closed scheduled days** (`date < todayKey`): `completedCount / eligibleClosedCount × 100`. A habit with **zero eligible closed days** shows `"—"` for the rate and `0` for streaks.
+- Dashboard `"Today's progress"` remains count-only in Phase 7 (no percentage), while Dashboard adds `Streaks` (active habits only), `Weekly overview`, and `Active challenge` cards; charts and weekly/monthly trends remain in Phase 8.
+
+## 3b. Calendar and Weekly overview aggregate day states
+
+The Calendar displays a Monday-first month grid (`WEEK_START_KEY = 'mon'`), and Dashboard's `Weekly overview` displays the current Monday–Sunday week. Each day summarizes all scheduled and eligible habits (including archived habits on dates they were eligible in Calendar; active habits on Dashboard) with one aggregate state shown as **text plus icon** with neutral wording and never color alone:
+- **All completed:** At least one scheduled/eligible habit and all have `completed == true`.
+- **Some completed:** At least one (but not all) scheduled/eligible habit has `completed == true` (a partial numeric log with `completed == false` never counts toward `Some completed`).
+- **None completed:** Closed date (`date < todayKey`) with at least one scheduled/eligible habit and zero completed.
+- **Pending:** Open today (`date == todayKey`) with at least one scheduled/eligible habit and zero completed.
+- **Upcoming:** Future date (`date > todayKey`) with at least one scheduled/eligible habit.
+- **No habits scheduled:** Zero scheduled/eligible habits on that date.
+
+Selecting a day in Calendar displays a **view-only** list of eligible habits for that date and their derived states (marking habits whose `status == 'archived'` as `"Archived habit"`), plus an `"Open in Daily Tracker"` link (no editing in Calendar).
 
 ## 4. Current streak
 
-A streak is based on consecutive scheduled opportunities, not necessarily consecutive calendar dates.
+A streak is based on consecutive scheduled and eligible opportunities (derived per date via `deriveHabitDailyState`, respecting effective-dated versions), not necessarily consecutive calendar dates.
 
 - A completed scheduled day continues the streak.
 - A missed scheduled day breaks the streak.
-- A non-scheduled day does not break the streak.
+- A non-scheduled day (including an ineligible date inside an `archivePeriods` `[from, to)` interval) does not break the streak.
 - Future dates do not affect the current streak.
-- For the current in-progress day, do not break a streak before the day closes. The UI may indicate that today's completion is still pending.
+- For the current in-progress day (`todayKey`): if `todayKey` is `Completed`, it is counted in `currentStreak` immediately; otherwise `currentStreak` counts up to yesterday and `todayKey` (`Pending`) never breaks it.
+- A habit with zero eligible closed days has `currentStreak = 0` and `longestStreak = 0`.
 
 ## 5. Longest streak
 
@@ -71,25 +89,34 @@ The longest streak is the highest number of consecutive completed scheduled oppo
 - Archiving must preserve all daily logs and historical analytics.
 - Deleting a habit permanently should not be offered in the MVP unless a deliberate data-deletion flow is implemented.
 - Daily logs may be recorded or corrected for any scheduled date from `habit.startDate` up to `todayKey` (`<= habit.endDate` when set); future dates (`> todayKey`) are view-only (`Upcoming`) and blocked from edits.
-- Archived habits do not appear on the Daily Tracker or Dashboard for past, present, or future dates, and their logs cannot be edited until restored (archived logs stay preserved in Firestore).
+- Habits maintain `archivePeriods`, an ordered list of `{ from, to }` `YYYY-MM-DD` entries (capped at `50` entries; `to` is `null` while archived).
+  - Archiving sets `from = todayKey` unconditionally (even for a habit that has not started yet) and appends `{ from: todayKey, to: null }`. When `archivePeriods` already has `50` entries, archiving is blocked with a neutral message.
+  - Restoring sets `to = todayKey` on the open period, except that a **same-day archive then restore** (`from === todayKey` and `to === null`) removes the open entry rather than storing an empty `[todayKey, todayKey)` entry.
+  - Any date inside `[from, to)` (`from <= date` and `to == null || date < to`) is ineligible: its derived state is `Not scheduled` and it is excluded from streaks, completion rates, Calendar, and challenges. Archiving on `todayKey` excludes `todayKey` from stats even if a completion was already logged today (known limitation). Audit timestamps (`createdAt`, `updatedAt`) are never used for archive eligibility.
+  - Legacy pre-Phase-7 limitation: a habit archived before Phase 7 has no `archivePeriods` (`[]` on read). While `status == 'archived'` with no `archivePeriods`, it is excluded from statistics, Calendar, and challenges; on restore, no retroactive gap period is added, so the archived gap counts as missed.
+- Habits with `status == 'archived'` never appear on the Daily Tracker or Dashboard (`Scheduled today`, `Today's progress`, `Streaks`), and their logs cannot be edited until restored (archived logs remain preserved in Firestore).
 - Past dates evaluate against the effective habit version on that date (`effectiveFrom <= date`).
 - Numeric `targetValue` (`> 0`) and daily log `value` (`>= 0`) are bounded to `0..100000`; UI inputs step by `0.01` and round to `2` decimal places before saving. Recording a `numeric` log sets `completed = (value >= effectiveTargetValue)` (values above target are allowed; smaller values save with `completed: false`; unchecking retains `value`), while `boolean` logs store `value: null`. Switching `numeric` to `boolean` sets `value: null` on the next save; switching `boolean` to `numeric` leaves an existing log `Completed` with an empty input until a new numeric value is saved.
 - Daily logs are never deleted by the app. `nameSnapshot` is set when creating the log and never changed afterwards, while target snapshots refresh on every write from the effective version for `date`.
 
 ## 7. Challenges
 
-- Duration is a positive integer number of calendar days.
-- If the start date is day 1, the end date is `startDate + durationDays - 1`.
-- Extending a challenge changes its end date and records the extension; it does not erase past progress.
-- Challenge progress must be based on its configured success rule.
-- A challenge can be active, planned, completed, or abandoned.
-- A challenge is not automatically successful merely because its end date has passed; evaluate its configured success condition.
+- Duration at creation uses presets (`30`, `45`, `60`, `75`, `90`, `100`, `120` days) or a custom whole number `1..365` days. Start date at creation is `todayKey` or later, at most `todayKey + 365` days (app-side). Maximum `50` challenges per user (app-side).
+- `durationDays` stores the **current total duration** and is updated on every extension so `endDate = startDate + durationDays - 1` always holds (total `durationDays` after extensions is at most `730` app-side).
+- Linked habits (`linkedHabitIds`): `1..20` `active` habits chosen at creation (immutable afterwards). Days where a linked habit is unscheduled or inside an `archivePeriods` `[from, to)` gap are excluded; if every linked habit is later archived, the challenge stays `'active'` and evaluates eligible days as normal (and can be abandoned).
+- Success rule chosen at creation (immutable): `{ type: "allDays" }` (`"every day, every linked habit completed"`) or `{ type: "minPercent", percent: <integer 50..100> }` (`"at least X% completed"`).
+- Stored `status` is `'active'` or `'abandoned'` only (challenges are never deleted; abandon instead; an `'abandoned'` challenge cannot change again). Derived lifecycle states (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`, or `abandoned`) are computed purely:
+  - No early outcomes: an active started challenge remains `'in progress'` until `endDate` has closed (`todayKey > endDate`), then resolves to `'succeeded'`, `'not succeeded'`, or `'no eligible days'`.
+  - Challenge days with zero eligible linked habits are excluded from both numerator and denominator; zero eligible opportunities at the end resolves to the neutral state `'no eligible days'` (never `'succeeded'`).
+  - Under `allDays`: succeeds when every eligible day across `[startDate, endDate]` had all eligible linked habits completed. Under `minPercent`: rate = `completed eligible linked habit-days / all eligible linked habit-days × 100` over the closed days of the challenge (`percent` is an integer `50..100`). `"Days completed"` (both rules) counts closed challenge days on which every eligible linked habit was completed; the `minPercent` view also shows its current rate.
+- Extensions are permitted anytime unless `status == 'abandoned'` (including after `endDate` has passed), requiring `newEndDate > previousEndDate` and total `durationDays <= 730` (app-side), updating `endDate` and `durationDays`, appending `{ previousEndDate, newEndDate, extendedAt }` to `extensionHistory` (capped at `50`), and never rewriting prior progress.
 
 ## 8. Rounding and display
 
 - Keep full precision for calculations.
-- Round displayed percentages consistently (recommended: one decimal place).
+- Round displayed completion-rate percentages to **one decimal place with trailing `.0` trimmed** (for example `85.7%`, `100%`).
 - Do not add rounded daily percentages to calculate a weekly percentage. Calculate the weekly numerator and denominator first, then divide.
+- When there are zero eligible closed opportunities, show `—` for the completion rate (never `0%`).
 
 ## 9. Required edge-case tests
 

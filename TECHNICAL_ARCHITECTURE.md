@@ -92,30 +92,37 @@ src/
       DailyTrackerPage.jsx             # Phase 6
       dailyConstants.js                # Phase 6
       dailyLogOperations.js            # Phase 6
-      dailyLogsController.js           # Phase 6
+      dailyLogsController.js           # Phase 6 (updated Phase 7 shared cache)
       dailyState.js                    # Phase 6
       dailyTrackerView.js              # Phase 6
       components/
         DailyHabitRow.jsx              # Phase 6
         DateSelector.jsx               # Phase 6
+    stats/                             # Phase 7 (pure streak & completion-rate calculations)
     calendar/
+      CalendarPage.jsx                 # Phase 7
     challenges/
+      ChallengesPage.jsx               # Phase 7
+      challengesController.js          # Phase 7
     analytics/
     settings/
       SettingsPage.jsx
   context/
     AuthContext.jsx
-    DailyLogsContext.jsx   # async per-date Firestore store (Phase 6)
+    ChallengesContext.jsx  # async Firestore-backed store (Phase 7)
+    DailyLogsContext.jsx   # async shared-history Firestore store (Phase 7)
     HabitsContext.jsx   # async Firestore-backed store (Phase 5)
     ProfileContext.jsx
     ThemeContext.jsx
     authContext.js
+    challengesContext.js   # Phase 7
     dailyLogsContext.js    # Phase 6
     habitsContext.js
     profileContext.js
     themeContext.js
   hooks/
     useAuth.js
+    useChallenges.js       # Phase 7
     useDailyLogs.js        # Phase 6
     useHabits.js
     useProfile.js
@@ -142,6 +149,9 @@ src/
       dailyLogsService.js              # Phase 6
       dailyLogsServiceInstance.js      # Phase 6
     challenges/
+      challengeDocument.js             # Phase 7
+      challengesService.js             # Phase 7
+      challengesServiceInstance.js     # Phase 7
   utils/
   styles/
   main.jsx
@@ -175,13 +185,18 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 - Saves use a 15-second confirmation timer (`saveTimeoutMs = 15000`); timeouts or ambiguous failures transition the controller to `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) and show a `role="alert"` banner with a `"Reload page"` button while blocking further saves, whereas definite local/server rejections keep the store `ready` (`"Couldn't save your change. Nothing was saved — please try again."`). Failed or unconfirmed form saves leave typed form inputs intact with an inline error summary, and archive/restore failures show a dismissible `role="alert"` banner on `HabitsPage` with pending buttons disabled.
 - Late async results arriving after sign-out or unmount are ignored and never mutate React state.
 
-## 4c. Async daily logs contract (Phase 6)
+## 4c. Async daily logs contract (updated Phase 7)
 
 - `DailyLogsProvider` mounts inside `ownerSignedIn` and binds a framework-free `dailyLogsController` via `useSyncExternalStore`.
-- Logs are loaded per calendar date using a single-field equality query (`where('date', '==', dateKey)`, no `onSnapshot` listeners and no range preloading in Phase 6) and cached in memory keyed by `dateKey` (`DailyTrackerPage` loads `selectedDate`; `DashboardPage` loads `todayKey`).
-- Date loads show `LoadingState` with a `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs for that date, surfacing document IDs only. If today's logs fail to load on Dashboard, scheduled habits still display alongside `"—"` on `"Today's progress"` and a neutral error with `Retry`.
-- Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled on `date`, `value` in `0..100000` rounded to `2` decimals), return `{ ok: true, log, changed: false }` without writing when the log is unchanged, otherwise compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Cache updates only after write confirmation (last-write-wins across tabs).
-- Saves reuse the Phase 5 controller pattern: single-flight save lock, `15s` save timeout -> `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) with `"Reload page"` alert, definite failures keeping the store `ready`, `permission-denied` on log writes showing `"Couldn't save your change. If this page is open in another tab, reload and try again."` while dropping the cached date so it reloads, and late responses ignored after sign-out or unmount.
+- The entire `users/{uid}/dailyLogs` collection is loaded **once per session** via a single `getDocs` query (no `onSnapshot` listeners and no per-date queries) into one shared in-memory cache (`logsByDate` / date-keyed lookup). Daily Tracker, Dashboard, Calendar, pure `stats`, and challenges all read from this shared cache without extra Firestore reads.
+- History loading shows `LoadingState` with the unchanged `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs, surfacing document IDs only. On Dashboard while history is `loading` or `loadError`, `Scheduled today` still lists habit names without state badges, the four log-dependent cards (`Today's progress`, `Streaks`, `Weekly overview`, `Active challenge`) show `"Loading…"` or `"—"`, and **one shared Dashboard banner offers `Retry`** (not one Retry per card).
+- Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled and not inside an `archivePeriods` `[from, to)` gap on `date`, `value` in `0..100000` rounded to `2` decimals), return `{ ok: true, log, changed: false }` without writing when the log is unchanged, otherwise compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Successful writes update the shared in-memory history cache directly (last-write-wins across tabs).
+- Saves reuse the Phase 5 controller pattern: single-flight save lock, `15s` save timeout -> `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) with `"Reload page"` alert, definite failures keeping the store `ready`, `permission-denied` on log writes showing `"Couldn't save your change. If this page is open in another tab, reload and try again."` while reloading the shared history cache, and late responses ignored after sign-out or unmount.
+
+## 4d. Async challenges contract (Phase 7)
+
+- `ChallengesProvider` mounts inside `ownerSignedIn` and binds a framework-free `challengesController` via `useSyncExternalStore`, loading `users/{uid}/challenges` once per session via `getDocs` (no `onSnapshot`).
+- Challenge actions (`createChallenge`, `extendChallenge`, `abandonChallenge`) enforce the `50`-challenge cap and pure domain rules synchronously, write full documents atomically with `setDoc` (no `merge`, no `deleteDoc`), reuse the `10s` slow-load / `15s` save timeout -> `unconfirmed` / single-flight lock / late-response-cancellation guarantees from Sections 4b–4c, and update React state only after confirmation.
 
 ## 5. Firebase configuration
 
@@ -193,7 +208,7 @@ Commit an `.env.example` containing placeholder values only. Add real `.env` fil
 
 ## 6. Authentication and data access
 
-Although the first audience is one person, enable Firebase Authentication before connecting private Firestore data. Phase 4 adds sign-in/sign-out, a dedicated `/sign-in` route gating all app routes, and `firestore.rules`; Phases 5–6 connect `profile`, `habits`, and `dailyLogs` to Cloud Firestore with no offline support and Firestore's default memory cache (no persistent local cache). Nothing is persisted on disk after sign-out; the SDK's in-memory cache lives only for the page session (acceptable for the MVP because only the owner can sign in and security rules deny everyone else). For a future public multi-user release, terminate the Firestore instance or reload the page on sign-out.
+Although the first audience is one person, enable Firebase Authentication before connecting private Firestore data. Phase 4 adds sign-in/sign-out, a dedicated `/sign-in` route gating all app routes, and `firestore.rules`; Phases 5–7 connect `profile`, `habits`, `dailyLogs`, and `challenges` to Cloud Firestore with no offline support and Firestore's default memory cache (no persistent local cache). Nothing is persisted on disk after sign-out; the SDK's in-memory cache lives only for the page session (acceptable for the MVP because only the owner can sign in and security rules deny everyone else). For a future public multi-user release, terminate the Firestore instance or reload the page on sign-out.
 
 The MVP uses **Google sign-in only** (`signInWithPopup`). Email/password sign-in, password reset, email-verification screens, Cloud Functions, and Identity Platform upgrades (blocking functions) are out of MVP scope. For client-side UX, the app compares the signed-in user's UID with `VITE_OWNER_UID` from `.env.local` (UX-only; `firestore.rules` is the real security boundary) and shows a neutral `"This account doesn't have access yet"` screen with a `"Sign out"` button (loading no data) when non-allowlisted. Public multi-user access can be enabled later after removing the temporary personal-use UID allowlist and reviewing onboarding and abuse controls.
 
@@ -213,7 +228,7 @@ Store user data beneath `users/{uid}/...`. Every read and write must be scoped t
 
 - Prefer queries scoped to the current user and required date range.
 - Avoid subscribing to large collections when a small date range is sufficient.
-- In Phase 6, `dailyLogs` loads one date at a time (`where('date', '==', dateKey)`) and caches fetched dates in memory; prefix-range queries on `{date}_{habitId}` remain available in Phase 7 without requiring a composite index.
+- In Phase 7, `dailyLogs` loads once per session via a single `getDocs` read into one shared in-memory cache (no composite index; per-date queries are removed). Estimate: 5 habits logged daily produces ~1,800 documents per year (~1,800 reads per full page load), well within the free Spark plan allowance of 50,000 reads per day. Revisit with date-bounded / `{date}_{habitId}` prefix-range queries when total logs approach ~5,000 (~2.5 years at 5 habits/day), and verify real read usage in Phase 10.
 - Paginate history where needed.
 - Avoid duplicate reads caused by component remounts.
 - Review Firestore usage and pricing before enabling paid features.
