@@ -947,6 +947,21 @@ describe('firestore.rules', () => {
           ],
         }),
       ],
+      [
+        'last version targetUnit 31 chars (> 30)',
+        makeValidHabitDoc({
+          targetTimeLabel: null,
+          versions: [
+            makeVersion(),
+            makeVersion({
+              effectiveFrom: '2026-05-02',
+              targetType: 'numeric',
+              targetValue: 5,
+              targetUnit: 'u'.repeat(HABIT_FIELD_LIMITS.targetUnitMaxLength + 1),
+            }),
+          ],
+        }),
+      ],
     ])('denies habit create when %s', async (_label, invalidDoc) => {
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
       await assertFails(
@@ -1057,6 +1072,26 @@ describe('firestore.rules', () => {
           timeZone: 'UTC',
           updatedAt: UPDATED_NOW,
         }),
+      )
+    })
+
+    it('allows profile create with timeZone of 1 character', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/profile/main`),
+          makeValidProfileDoc({ timeZone: 'Z' }),
+        ),
+      )
+    })
+
+    it('allows profile create with timeZone of 64 characters', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/profile/main`),
+          makeValidProfileDoc({ timeZone: 'z'.repeat(64) }),
+        ),
       )
     })
 
@@ -1283,6 +1318,116 @@ describe('firestore.rules', () => {
             where('date', '==', '2026-05-01'),
           ),
         ),
+      )
+    })
+
+    it('allows creating a numeric daily log with value 0 and completed false', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitZero1`),
+          makeValidDailyLogDoc({
+            habitId: 'habitZero1',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 10,
+            targetUnitSnapshot: 'mins',
+            value: 0,
+            completed: false,
+          }),
+        ),
+      )
+    })
+
+    it('allows creating a numeric daily log with decimal value 0.01', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDec1`),
+          makeValidDailyLogDoc({
+            habitId: 'habitDec1',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 1,
+            targetUnitSnapshot: 'km',
+            value: 0.01,
+            completed: false,
+          }),
+        ),
+      )
+    })
+
+    it('allows creating a numeric daily log with decimal value 1.25', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDec2`),
+          makeValidDailyLogDoc({
+            habitId: 'habitDec2',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 1,
+            targetUnitSnapshot: 'km',
+            value: 1.25,
+            completed: true,
+          }),
+        ),
+      )
+    })
+
+    it('allows creating a numeric daily log with targetUnitSnapshot null', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitNullUnit1`),
+          makeValidDailyLogDoc({
+            habitId: 'habitNullUnit1',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 5,
+            targetUnitSnapshot: null,
+            value: 5,
+            completed: true,
+          }),
+        ),
+      )
+    })
+
+    it('allows creating a daily log with a 1-character habitId', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_a`),
+          makeValidDailyLogDoc({ habitId: 'a' }),
+        ),
+      )
+    })
+
+    it('allows creating a daily log with a 128-character habitId', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const longHabitId = 'a'.repeat(128)
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_${longHabitId}`),
+          makeValidDailyLogDoc({ habitId: longHabitId }),
+        ),
+      )
+    })
+
+    it('allows updating a daily log to switch targetTypeSnapshot consistently', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitSwitchOk`,
+      )
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitSwitchOk' })),
+      )
+      await assertSucceeds(
+        updateDoc(ref, {
+          targetTypeSnapshot: 'numeric',
+          targetValueSnapshot: 10,
+          targetUnitSnapshot: 'pages',
+          value: 10,
+          completed: true,
+          updatedAt: UPDATED_NOW,
+        }),
       )
     })
   })
@@ -1527,6 +1672,128 @@ describe('firestore.rules', () => {
 
       await assertFails(
         updateDoc(ref, { habitId: 'habitOther', updatedAt: UPDATED_NOW }),
+      )
+    })
+
+    it('denies updating a daily log with an invalid numeric value', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitUVal`,
+      )
+      await assertSucceeds(
+        setDoc(
+          ref,
+          makeValidDailyLogDoc({
+            habitId: 'habitUVal',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 5,
+            targetUnitSnapshot: 'km',
+            value: 5,
+            completed: true,
+          }),
+        ),
+      )
+
+      await assertFails(
+        updateDoc(ref, {
+          value: -1,
+          completed: false,
+          updatedAt: UPDATED_NOW,
+        }),
+      )
+    })
+
+    it('denies updating a daily log with a wrong completed flag for its numeric value', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitUComp`,
+      )
+      await assertSucceeds(
+        setDoc(
+          ref,
+          makeValidDailyLogDoc({
+            habitId: 'habitUComp',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 5,
+            targetUnitSnapshot: 'km',
+            value: 5,
+            completed: true,
+          }),
+        ),
+      )
+
+      await assertFails(
+        updateDoc(ref, {
+          value: 2,
+          completed: true,
+          updatedAt: UPDATED_NOW,
+        }),
+      )
+    })
+
+    it('denies updating a daily log with an extra unknown key', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitUExtra`,
+      )
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitUExtra' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, {
+          extraNote: 'disallowed',
+          updatedAt: UPDATED_NOW,
+        }),
+      )
+    })
+
+    it('denies updating a daily log to switch targetTypeSnapshot inconsistently', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitUSwitchBad`,
+      )
+      await assertSucceeds(
+        setDoc(
+          ref,
+          makeValidDailyLogDoc({
+            habitId: 'habitUSwitchBad',
+            targetTypeSnapshot: 'numeric',
+            targetValueSnapshot: 5,
+            targetUnitSnapshot: 'km',
+            value: 5,
+            completed: true,
+          }),
+        ),
+      )
+
+      await assertFails(
+        updateDoc(ref, {
+          targetTypeSnapshot: 'boolean',
+          updatedAt: UPDATED_NOW,
+        }),
+      )
+    })
+
+    it('denies updating a daily log when only updatedAt has a bad format while createdAt is valid', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(
+        ownerDb,
+        `users/${OWNER_UID}/dailyLogs/2026-05-01_habitUBadUpd`,
+      )
+      await assertSucceeds(
+        setDoc(ref, makeValidDailyLogDoc({}, { habitId: 'habitUBadUpd' })),
+      )
+
+      await assertFails(
+        updateDoc(ref, {
+          completed: false,
+          updatedAt: '9999-05-02T08:00:00Z',
+        }),
       )
     })
 

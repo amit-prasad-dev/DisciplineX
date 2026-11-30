@@ -26,7 +26,7 @@ Rules enforce for `users/{uid}/profile/main` (other `profile` doc IDs denied) an
 - Allowed enum values (`category`: `'Learning' | 'Fitness' | 'Personal' | 'Health'`; `status`: `'active' | 'archived'`, with `'active'` required on habit create).
 - Field types and regex shapes (`YYYY-MM-DD` shape for `startDate`/`endDate`/`effectiveFrom`, and `YYYY-MM-DDTHH:mm:ss.sssZ` shape for `createdAt`/`updatedAt`).
 - String and list bounds mirroring `HABIT_FIELD_LIMITS`: `name` (`1–80`), `description` (`null` or `1–300`), `icon` (`null` or `1–40`), `targetTimeLabel` (`null` or `1–40`), `targetUnit` (`null` or `1–30`), profile `timeZone` (`1–64`), and `1 <= versions.size() <= 400`.
-- First and last `versions` items validated via `validVersion`: exact keys, `frequencyType`/`targetType` enums, `scheduledWeekdays` (`<= 7`, unique via `toSet().size()`, allowed `'mon'..'sun'` keys, empty when `daily`, non-empty when `selected_weekdays`), `targetValue` (`null` for `boolean`, `> 0` and `<= 100000` once Phase 6 Step 6.2 deploys for `numeric`), and `versions[0].effectiveFrom == startDate`.
+- First and last `versions` items validated via `validVersion`: exact keys, `frequencyType`/`targetType` enums, `scheduledWeekdays` (`<= 7`, unique via `toSet().size()`, allowed `'mon'..'sun'` keys, empty when `daily`, non-empty when `selected_weekdays`), `targetValue` (`null` for `boolean`, `> 0` and `<= 100000` for `numeric`), and `versions[0].effectiveFrom == startDate`.
 - Immutable/monotonic audit & version checks: `createdAt == updatedAt` on habit create; `createdAt` unchanged and `updatedAt` non-decreasing on habit and profile updates; `versions.size()` non-shrinking and `versions[0]` unchanged once `resource.data.versions.size() >= 2`.
 - In Phase 6, rules also validate `users/{uid}/dailyLogs/{logId}`:
   - Exact allowed keys (`hasOnly` and `hasAll`): `schemaVersion == 1`, `habitId`, `date`, `completed`, `value`, `nameSnapshot`, `targetTypeSnapshot`, `targetValueSnapshot`, `targetUnitSnapshot`, `createdAt`, `updatedAt`.
@@ -75,7 +75,7 @@ Before deployment, test:
 - Signed-in user whose UID is not the allowlisted owner UID is denied.
 - User A cannot read User B's data.
 - User A cannot create data under User B's path.
-- Invalid document shapes are rejected and `deleteDoc` deletion is denied on `habits`, `profile/main`, and (Phase 6) `dailyLogs` (replacing Phase 5's temporary `dailyLogs` allow-delete test with delete denial when `dailyLogs` validation is added).
+- Invalid document shapes are rejected and `deleteDoc` deletion is denied on `habits`, `profile/main`, and `dailyLogs`.
 - Valid owner operations succeed.
 
 ## 7. Deployment gate

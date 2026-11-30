@@ -47,7 +47,7 @@ DisciplineX is a personal productivity and habit-tracking web application. The f
 
 ## Getting started
 
-Phases 1–5 are implemented: the React/Vite foundation, Google authentication, Cloud Firestore persistence for the owner's profile (`users/{uid}/profile/main`) and habits (`users/{uid}/habits/{habitId}`) with schema-validating Security Rules, real scheduled habits on Dashboard, and a read-only profile time zone display in Settings. Daily tracking, calendar history, challenges, and analytics remain scheduled for Phases 6–9.
+Phases 1–6 are implemented: the React/Vite foundation, Google authentication, Cloud Firestore persistence for the owner's profile (`users/{uid}/profile/main`), habits (`users/{uid}/habits/{habitId}`), and daily logs (`users/{uid}/dailyLogs/{date}_{habitId}`) with schema-validating and delete-denying Security Rules, the Daily Tracker page at `/daily-tracker`, read-only `"Today's progress"` and scheduled-habit states on Dashboard, and a read-only profile time zone display in Settings. Calendar history, streaks/completion rates, challenges, and analytics remain scheduled for Phases 7–9.
 
 ```bash
 npm install

@@ -359,7 +359,10 @@ export default function DailyTrackerPage() {
 
       {dateState.status === 'ready' && (
         <div className="space-y-4">
-          <HabitsInvalidNotice notice={invalidLogsNotice} />
+          <HabitsInvalidNotice
+            notice={invalidLogsNotice}
+            ariaLabel="Hidden daily logs notice"
+          />
 
           {entries.length === 0 ? (
             <div className="rounded-lg border border-border bg-surface p-6 text-center">

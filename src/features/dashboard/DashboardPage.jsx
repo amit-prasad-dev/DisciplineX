@@ -128,7 +128,10 @@ export default function DashboardPage() {
           ) : null}
 
           <HabitsInvalidNotice notice={invalidNotice} />
-          <HabitsInvalidNotice notice={invalidLogsNotice} />
+          <HabitsInvalidNotice
+            notice={invalidLogsNotice}
+            ariaLabel="Hidden daily logs notice"
+          />
 
           {contentState === 'noHabits' ? (
             <EmptyState

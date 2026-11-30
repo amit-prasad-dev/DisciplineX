@@ -36,7 +36,7 @@ Do not treat frontend route protection as database security. Firestore Security 
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
-In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measures `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore).
+In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measured `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore); in Phase 6, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `983.34 kB` (`gzip: 290.37 kB`).
 
 ## 3. Suggested source structure
 
@@ -64,9 +64,11 @@ src/
     dashboard/
       DashboardPage.jsx
       scheduledHabits.js
+      todayProgress.js
       components/
         DashboardPlaceholderCard.jsx
         ScheduledTodayCard.jsx
+        TodaysProgressCard.jsx
     habits/
       EditHabitPage.jsx
       HabitsPage.jsx
@@ -88,8 +90,11 @@ src/
       profileController.js
     dailyTracking/
       DailyTrackerPage.jsx             # Phase 6
-      dailyState.js                    # Phase 6
+      dailyConstants.js                # Phase 6
+      dailyLogOperations.js            # Phase 6
       dailyLogsController.js           # Phase 6
+      dailyState.js                    # Phase 6
+      dailyTrackerView.js              # Phase 6
       components/
         DailyHabitRow.jsx              # Phase 6
         DateSelector.jsx               # Phase 6
@@ -175,7 +180,7 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 - `DailyLogsProvider` mounts inside `ownerSignedIn` and binds a framework-free `dailyLogsController` via `useSyncExternalStore`.
 - Logs are loaded per calendar date using a single-field equality query (`where('date', '==', dateKey)`, no `onSnapshot` listeners and no range preloading in Phase 6) and cached in memory keyed by `dateKey` (`DailyTrackerPage` loads `selectedDate`; `DashboardPage` loads `todayKey`).
 - Date loads show `LoadingState` with a `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs for that date, surfacing document IDs only. If today's logs fail to load on Dashboard, scheduled habits still display alongside `"—"` on `"Today's progress"` and a neutral error with `Retry`.
-- Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled on `date`, `value` in `0..100000` rounded to `2` decimals), compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Cache updates only after write confirmation (last-write-wins across tabs).
+- Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled on `date`, `value` in `0..100000` rounded to `2` decimals), return `{ ok: true, log, changed: false }` without writing when the log is unchanged, otherwise compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Cache updates only after write confirmation (last-write-wins across tabs).
 - Saves reuse the Phase 5 controller pattern: single-flight save lock, `15s` save timeout -> `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) with `"Reload page"` alert, definite failures keeping the store `ready`, `permission-denied` on log writes showing `"Couldn't save your change. If this page is open in another tab, reload and try again."` while dropping the cached date so it reloads, and late responses ignored after sign-out or unmount.
 
 ## 5. Firebase configuration

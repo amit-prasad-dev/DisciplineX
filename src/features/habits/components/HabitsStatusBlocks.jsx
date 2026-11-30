@@ -57,14 +57,17 @@ export function HabitsUnconfirmedBanner({ message }) {
   )
 }
 
-export function HabitsInvalidNotice({ notice }) {
+export function HabitsInvalidNotice({
+  notice,
+  ariaLabel = 'Hidden habits notice',
+}) {
   if (!notice) {
     return null
   }
 
   return (
     <section
-      aria-label="Hidden habits notice"
+      aria-label={ariaLabel}
       className="rounded-lg border border-border bg-surface-subtle p-4 text-sm text-text space-y-1"
     >
       <p className="font-medium">{notice.summary}</p>
