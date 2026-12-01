@@ -182,6 +182,30 @@ describe('getLogEditability', () => {
       { editable: false, reason: LOG_EDITABILITY_REASONS.BEFORE_START },
     ],
     [
+      'archive period on date',
+      makeHabit({ archivePeriods: [{ from: '2026-11-28', to: '2026-11-30' }] }),
+      TODAY,
+      TODAY,
+      { editable: false, reason: LOG_EDITABILITY_REASONS.ARCHIVE_PERIOD },
+    ],
+    [
+      'priority: future + archive-period -> future',
+      makeHabit({ archivePeriods: [{ from: '2026-11-28', to: '2026-12-05' }] }),
+      TOMORROW,
+      TODAY,
+      { editable: false, reason: LOG_EDITABILITY_REASONS.FUTURE },
+    ],
+    [
+      'priority: archive-period + not-scheduled -> archive-period',
+      makeHabit({
+        archivePeriods: [{ from: '2026-11-28', to: '2026-11-30' }],
+        versions: weekdayHabit.versions,
+      }),
+      TODAY,
+      TODAY,
+      { editable: false, reason: LOG_EDITABILITY_REASONS.ARCHIVE_PERIOD },
+    ],
+    [
       'priority: after-end + future -> after-end',
       makeHabit({ startDate: '2026-11-01', endDate: '2026-11-28' }),
       TOMORROW,
@@ -685,6 +709,31 @@ describe('getTrackerEntries', () => {
       editable: false,
       reason: LOG_EDITABILITY_REASONS.FUTURE,
     })
+  })
+
+  it('excludes active restored habits on dates inside closed archivePeriods', () => {
+    const restoredHabit = makeHabit({
+      id: 'habitRestored',
+      archivePeriods: [{ from: '2026-11-27', to: TODAY }],
+    })
+
+    expect(
+      getTrackerEntries({
+        habits: [restoredHabit],
+        logsByHabitId: {},
+        dateKey: YESTERDAY,
+        todayKey: TODAY,
+      }),
+    ).toEqual([])
+
+    const restoredToday = getTrackerEntries({
+      habits: [restoredHabit],
+      logsByHabitId: {},
+      dateKey: TODAY,
+      todayKey: TODAY,
+    })
+    expect(restoredToday).toHaveLength(1)
+    expect(restoredToday[0].state).toBe(DAILY_STATES.PENDING)
   })
 
   it('returns [] when habits is empty', () => {

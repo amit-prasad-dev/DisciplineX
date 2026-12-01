@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { getEffectiveVersion, isHabitScheduledOn } from './habitSchedule.js'
+import {
+  getEffectiveVersion,
+  isHabitEligibleOn,
+  isHabitScheduledOn,
+  isInArchivePeriod,
+} from './habitSchedule.js'
 
 const versionedHabit = {
   id: 'habit-dsa',
@@ -168,5 +173,47 @@ describe('isHabitScheduledOn', () => {
 
   it('throws on invalid date keys', () => {
     expect(() => isHabitScheduledOn(versionedHabit, '2026-02-30')).toThrow()
+  })
+})
+
+describe('isInArchivePeriod and isHabitEligibleOn', () => {
+  const habitWithArchivePeriods = {
+    startDate: '2026-11-01',
+    endDate: null,
+    status: 'archived',
+    archivePeriods: [
+      { from: '2026-11-05', to: '2026-11-08' },
+      { from: '2026-11-15', to: null },
+    ],
+    versions: [
+      {
+        effectiveFrom: '2026-11-01',
+        frequencyType: 'daily',
+        scheduledWeekdays: [],
+        targetType: 'boolean',
+        targetValue: null,
+        targetUnit: null,
+      },
+    ],
+  }
+
+  it('treats missing archivePeriods as empty', () => {
+    expect(isInArchivePeriod(versionedHabit, '2026-11-10')).toBe(false)
+    expect(isHabitEligibleOn(versionedHabit, '2026-11-11')).toBe(true)
+  })
+
+  it('checks half-open [from, to) boundaries and open-ended [from, null) periods regardless of status', () => {
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-04')).toBe(false)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-05')).toBe(true)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-07')).toBe(true)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-08')).toBe(false)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-14')).toBe(false)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-11-15')).toBe(true)
+    expect(isInArchivePeriod(habitWithArchivePeriods, '2026-12-20')).toBe(true)
+
+    expect(isHabitEligibleOn(habitWithArchivePeriods, '2026-11-05')).toBe(false)
+    expect(isHabitEligibleOn(habitWithArchivePeriods, '2026-11-08')).toBe(true)
+    expect(isHabitEligibleOn(habitWithArchivePeriods, '2026-11-15')).toBe(false)
+    expect(isHabitScheduledOn(habitWithArchivePeriods, '2026-11-05')).toBe(true)
   })
 })

@@ -32,6 +32,14 @@ service cloud.firestore {
       return val == null || (val is string && val.size() >= 1 && val.size() <= maxLen);
     }
 
+    function validPeriod(p) {
+      return p is map
+        && p.keys().hasOnly(['from', 'to'])
+        && p.keys().hasAll(['from', 'to'])
+        && isDateKey(p.from)
+        && (p.to == null || (isDateKey(p.to) && p.to >= p.from));
+    }
+
     function validVersion(v) {
       return v is map
         && v.keys().hasOnly([
@@ -84,6 +92,7 @@ service cloud.firestore {
           'startDate',
           'endDate',
           'status',
+          'archivePeriods',
           'versions',
           'createdAt',
           'updatedAt'
@@ -98,6 +107,7 @@ service cloud.firestore {
           'startDate',
           'endDate',
           'status',
+          'archivePeriods',
           'versions',
           'createdAt',
           'updatedAt'
@@ -114,6 +124,23 @@ service cloud.firestore {
         && isDateKey(data.startDate)
         && (data.endDate == null || (isDateKey(data.endDate) && data.endDate >= data.startDate))
         && data.status in ['active', 'archived']
+        && data.archivePeriods is list
+        && data.archivePeriods.size() <= 50
+        // Firestore rules cannot loop over list elements; middle items, ascending
+        // order, and non-overlapping intervals are app-side checks.
+        && (
+          data.archivePeriods.size() == 0
+          || (
+            validPeriod(data.archivePeriods[0])
+            && validPeriod(data.archivePeriods[data.archivePeriods.size() - 1])
+            && (data.archivePeriods.size() < 2 || data.archivePeriods[0].to != null)
+          )
+        )
+        && (
+          data.status != 'active'
+          || data.archivePeriods.size() == 0
+          || data.archivePeriods[data.archivePeriods.size() - 1].to != null
+        )
         && isIsoUtcTimestamp(data.createdAt)
         && isIsoUtcTimestamp(data.updatedAt)
         && data.versions is list
@@ -218,6 +245,7 @@ service cloud.firestore {
       allow create: if isAuthorizedOwner(uid)
         && validHabitDocument(request.resource.data)
         && request.resource.data.status == 'active'
+        && request.resource.data.archivePeriods.size() == 0
         && request.resource.data.createdAt == request.resource.data.updatedAt;
       allow update: if isAuthorizedOwner(uid)
         && validHabitDocument(request.resource.data)
@@ -225,7 +253,13 @@ service cloud.firestore {
         && request.resource.data.updatedAt >= resource.data.updatedAt
         && request.resource.data.versions.size() >= resource.data.versions.size()
         && (resource.data.versions.size() < 2
-          || request.resource.data.versions[0] == resource.data.versions[0]);
+          || request.resource.data.versions[0] == resource.data.versions[0])
+        && request.resource.data.archivePeriods.size()
+          >= resource.data.get('archivePeriods', []).size() - 1
+        && (resource.data.get('archivePeriods', []).size() < 2
+          || (request.resource.data.archivePeriods.size() >= 1
+            && request.resource.data.archivePeriods[0]
+              == resource.data.get('archivePeriods', [])[0]));
     }
 
     // Daily logs are never deleted by the app; uncheck sets completed to false.

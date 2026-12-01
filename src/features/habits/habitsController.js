@@ -490,14 +490,16 @@ export function createHabitsController({
   function archiveHabit(habitId) {
     return runMutation({
       habitId,
-      compute: (habits, { now }) => archiveHabitInList(habits, habitId, { now }),
+      compute: (habits, { todayKey, now }) =>
+        archiveHabitInList(habits, habitId, { now, todayKey }),
     })
   }
 
   function restoreHabit(habitId) {
     return runMutation({
       habitId,
-      compute: (habits, { now }) => restoreHabitInList(habits, habitId, { now }),
+      compute: (habits, { todayKey, now }) =>
+        restoreHabitInList(habits, habitId, { now, todayKey }),
     })
   }
 

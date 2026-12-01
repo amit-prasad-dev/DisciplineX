@@ -1,5 +1,5 @@
 import { compareDateKeys } from '../../utils/date.js'
-import { isHabitScheduledOn } from '../habits/habitSchedule.js'
+import { isHabitEligibleOn } from '../habits/habitSchedule.js'
 import { DAILY_STATES } from './dailyConstants.js'
 
 const SCHEDULED_STATE_SET = new Set([
@@ -46,7 +46,7 @@ export function deriveHabitDailyState({ habit, dateKey, todayKey, log = null } =
   const dayComparison = compareDateKeys(dateKey, todayKey)
   assertValidOptionalLog(log, habit.id, dateKey)
 
-  if (!isHabitScheduledOn(habit, dateKey)) {
+  if (!isHabitEligibleOn(habit, dateKey)) {
     return DAILY_STATES.NOT_SCHEDULED
   }
 

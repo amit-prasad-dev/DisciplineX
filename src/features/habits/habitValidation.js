@@ -4,6 +4,7 @@ import {
   HABIT_CATEGORIES,
   HABIT_FIELD_LIMITS,
   HABIT_STATUSES,
+  MAX_ARCHIVE_PERIODS,
   MAX_NUMERIC_VALUE,
   TARGET_TYPES,
 } from './habitConstants.js'
@@ -243,11 +244,18 @@ const STORED_HABIT_KEYS = Object.freeze([
   'startDate',
   'endDate',
   'status',
+  'archivePeriods',
   'versions',
   'createdAt',
   'updatedAt',
 ])
 const STORED_HABIT_KEY_SET = new Set(STORED_HABIT_KEYS)
+const LEGACY_REQUIRED_HABIT_KEYS = Object.freeze(
+  STORED_HABIT_KEYS.filter((key) => key !== 'archivePeriods'),
+)
+
+const STORED_PERIOD_KEYS = Object.freeze(['from', 'to'])
+const STORED_PERIOD_KEY_SET = new Set(STORED_PERIOD_KEYS)
 
 const STORED_VERSION_KEYS = Object.freeze([
   'effectiveFrom',
@@ -401,12 +409,74 @@ function validateStoredVersion(version, index, prevEffectiveFrom, startDate) {
   }
 }
 
+function validateStoredArchivePeriods(periods, status) {
+  if (!Array.isArray(periods) || periods.length > MAX_ARCHIVE_PERIODS) {
+    return { ok: false, reason: 'invalid-archive-periods-array' }
+  }
+
+  const normalized = []
+  let prevTo = null
+
+  for (let i = 0; i < periods.length; i += 1) {
+    const period = periods[i]
+    if (!isPlainObject(period)) {
+      return { ok: false, reason: 'invalid-archive-period-keys' }
+    }
+
+    const keysCheck = hasExactKeys(
+      period,
+      STORED_PERIOD_KEYS,
+      STORED_PERIOD_KEY_SET,
+    )
+    if (!keysCheck.ok) {
+      return { ok: false, reason: 'invalid-archive-period-keys' }
+    }
+
+    if (!isValidDateKey(period.from)) {
+      return { ok: false, reason: 'invalid-archive-period-dates' }
+    }
+    if (
+      period.to !== null &&
+      (!isValidDateKey(period.to) || period.to < period.from)
+    ) {
+      return { ok: false, reason: 'invalid-archive-period-dates' }
+    }
+
+    if (i < periods.length - 1 && period.to === null) {
+      return { ok: false, reason: 'invalid-archive-period-order' }
+    }
+    if (prevTo !== null && period.from < prevTo) {
+      return { ok: false, reason: 'invalid-archive-period-order' }
+    }
+
+    normalized.push({
+      from: period.from,
+      to: period.to,
+    })
+    prevTo = period.to
+  }
+
+  if (
+    status === HABIT_STATUSES.ACTIVE &&
+    normalized.length > 0 &&
+    normalized[normalized.length - 1].to === null
+  ) {
+    return { ok: false, reason: 'open-archive-period-on-active-habit' }
+  }
+
+  return { ok: true, archivePeriods: normalized }
+}
+
 /**
  * Strictly validate a canonical stored Firestore habit document and convert it
  * to a fresh domain Habit object with `id`. Rejects unnormalized values rather
  * than silently normalizing them, and returns only short reason codes on failure.
  */
-export function validateStoredHabitDocument(id, data) {
+export function validateStoredHabitDocument(
+  id,
+  data,
+  { allowLegacyMissingArchivePeriods = false } = {},
+) {
   if (
     typeof id !== 'string' ||
     id.length === 0 ||
@@ -421,7 +491,11 @@ export function validateStoredHabitDocument(id, data) {
     return { ok: false, reason: 'not-an-object' }
   }
 
-  const keysCheck = hasExactKeys(data, STORED_HABIT_KEYS, STORED_HABIT_KEY_SET)
+  const requiredKeys =
+    allowLegacyMissingArchivePeriods && !Object.hasOwn(data, 'archivePeriods')
+      ? LEGACY_REQUIRED_HABIT_KEYS
+      : STORED_HABIT_KEYS
+  const keysCheck = hasExactKeys(data, requiredKeys, STORED_HABIT_KEY_SET)
   if (!keysCheck.ok) {
     return keysCheck
   }
@@ -521,6 +595,17 @@ export function validateStoredHabitDocument(id, data) {
     return { ok: false, reason: 'target-time-label-on-numeric' }
   }
 
+  const rawArchivePeriods = Object.hasOwn(data, 'archivePeriods')
+    ? data.archivePeriods
+    : []
+  const periodsResult = validateStoredArchivePeriods(
+    rawArchivePeriods,
+    data.status,
+  )
+  if (!periodsResult.ok) {
+    return periodsResult
+  }
+
   return {
     ok: true,
     habit: {
@@ -533,6 +618,7 @@ export function validateStoredHabitDocument(id, data) {
       startDate: data.startDate,
       endDate: data.endDate,
       status: data.status,
+      archivePeriods: periodsResult.archivePeriods,
       versions: normalizedVersions,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,

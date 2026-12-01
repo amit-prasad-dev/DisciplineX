@@ -27,7 +27,10 @@ import {
   buildDailyLogId,
   saveDailyLog as buildDomainDailyLog,
 } from '../../src/features/dailyTracking/dailyLogOperations.js'
-import { HABIT_FIELD_LIMITS } from '../../src/features/habits/habitConstants.js'
+import {
+  HABIT_FIELD_LIMITS,
+  MAX_ARCHIVE_PERIODS,
+} from '../../src/features/habits/habitConstants.js'
 import {
   archiveHabit,
   createHabit,
@@ -35,6 +38,7 @@ import {
   updateHabitDetails,
   updateHabitScheduleOrTarget,
 } from '../../src/features/habits/habitOperations.js'
+import { addDaysToDateKey } from '../../src/utils/date.js'
 import {
   dailyLogToDocument,
   documentToDailyLog,
@@ -117,6 +121,26 @@ function makeValidProfileDoc(overrides = {}) {
     ),
     ...overrides,
   }
+}
+
+function makeHabitWithClosedPeriods(count, startDate = '2026-05-01') {
+  let habit = makeAppHabit({ startDate })
+  for (let i = 0; i < count; i += 1) {
+    const archiveDate = addDaysToDateKey(startDate, i * 2)
+    const restoreDate = addDaysToDateKey(startDate, i * 2 + 1)
+    const archRes = archiveHabit(habit, {
+      now: `${archiveDate}T08:00:00.000Z`,
+      todayKey: archiveDate,
+    })
+    expect(archRes.ok).toBe(true)
+    const restRes = restoreHabit(archRes.habit, {
+      now: `${restoreDate}T08:00:00.000Z`,
+      todayKey: restoreDate,
+    })
+    expect(restRes.ok).toBe(true)
+    habit = restRes.habit
+  }
+  return habit
 }
 
 function makeVersion(overrides = {}) {
@@ -498,18 +522,28 @@ describe('firestore.rules', () => {
 
       await assertSucceeds(setDoc(ref, habitToDocument(initial)))
 
-      const archived = archiveHabit(initial, { now: UPDATED_NOW })
+      const archived = archiveHabit(initial, {
+        now: UPDATED_NOW,
+        todayKey: '2026-05-02',
+      })
+      expect(archived.ok).toBe(true)
       await assertSucceeds(
         updateDoc(ref, {
           status: archived.habit.status,
+          archivePeriods: archived.habit.archivePeriods,
           updatedAt: archived.habit.updatedAt,
         }),
       )
 
-      const restored = restoreHabit(archived.habit, { now: LATER_NOW })
+      const restored = restoreHabit(archived.habit, {
+        now: LATER_NOW,
+        todayKey: '2026-05-03',
+      })
+      expect(restored.ok).toBe(true)
       await assertSucceeds(
         updateDoc(ref, {
           status: restored.habit.status,
+          archivePeriods: restored.habit.archivePeriods,
           updatedAt: restored.habit.updatedAt,
         }),
       )
@@ -1059,6 +1093,279 @@ describe('firestore.rules', () => {
       await assertFails(deleteDoc(doc(ownerDb, `users/${OWNER_UID}/habits/h-del`)))
       await assertFails(deleteDoc(doc(otherDb, `users/${OWNER_UID}/habits/h-del`)))
     })
+  })
+
+  describe('habits archivePeriods rules', () => {
+    it('allows creating a habit with empty archivePeriods and denies creating with non-empty archivePeriods', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const freshHabit = makeAppHabit({}, 'h-ap-create')
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/habits/${freshHabit.id}`),
+          habitToDocument(freshHabit),
+        ),
+      )
+
+      const nonEmptyHabit = makeHabitWithClosedPeriods(1)
+      await assertFails(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/habits/h-ap-create-bad`),
+          habitToDocument(nonEmptyHabit),
+        ),
+      )
+    })
+
+    it('allows archive (open period), different-day restore (closed period), and same-day collapse', async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/habits/h-ap-flow`)
+      const initial = makeAppHabit({}, 'h-ap-flow')
+
+      await assertSucceeds(setDoc(ref, habitToDocument(initial)))
+
+      const archived1 = archiveHabit(initial, {
+        now: '2026-05-02T08:00:00.000Z',
+        todayKey: '2026-05-02',
+      })
+      expect(archived1.ok).toBe(true)
+      await assertSucceeds(setDoc(ref, habitToDocument(archived1.habit)))
+
+      const restoredDiffDay = restoreHabit(archived1.habit, {
+        now: '2026-05-04T08:00:00.000Z',
+        todayKey: '2026-05-04',
+      })
+      expect(restoredDiffDay.ok).toBe(true)
+      await assertSucceeds(setDoc(ref, habitToDocument(restoredDiffDay.habit)))
+
+      const archivedSameDay = archiveHabit(restoredDiffDay.habit, {
+        now: '2026-05-05T08:00:00.000Z',
+        todayKey: '2026-05-05',
+      })
+      expect(archivedSameDay.ok).toBe(true)
+      await assertSucceeds(setDoc(ref, habitToDocument(archivedSameDay.habit)))
+
+      const collapsedSameDay = restoreHabit(archivedSameDay.habit, {
+        now: '2026-05-05T09:00:00.000Z',
+        todayKey: '2026-05-05',
+      })
+      expect(collapsedSameDay.ok).toBe(true)
+      expect(collapsedSameDay.habit.archivePeriods).toHaveLength(1)
+      await assertSucceeds(setDoc(ref, habitToDocument(collapsedSameDay.habit)))
+    })
+
+    it('allows updating archivePeriods up to 50 items and denies 51 items', async () => {
+      const habit49 = makeHabitWithClosedPeriods(MAX_ARCHIVE_PERIODS - 1)
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/habits/${habit49.id}`),
+          habitToDocument(habit49),
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/habits/${habit49.id}`)
+
+      const arch50 = archiveHabit(habit49, {
+        now: '2026-09-01T08:00:00.000Z',
+        todayKey: '2026-09-01',
+      })
+      expect(arch50.ok).toBe(true)
+      expect(arch50.habit.archivePeriods).toHaveLength(50)
+      await assertSucceeds(setDoc(ref, habitToDocument(arch50.habit)))
+
+      const rest50 = restoreHabit(arch50.habit, {
+        now: '2026-09-02T08:00:00.000Z',
+        todayKey: '2026-09-02',
+      })
+      expect(rest50.ok).toBe(true)
+      expect(rest50.habit.archivePeriods).toHaveLength(50)
+      await assertSucceeds(setDoc(ref, habitToDocument(rest50.habit)))
+
+      const overCapDoc = {
+        ...habitToDocument(rest50.habit),
+        archivePeriods: [
+          ...habitToDocument(rest50.habit).archivePeriods,
+          { from: '2026-09-05', to: null },
+        ],
+        status: 'archived',
+        updatedAt: '2026-09-05T08:00:00.000Z',
+      }
+      await assertFails(setDoc(ref, overCapDoc))
+    })
+
+    it('allows updating only the last item of a 2-period habit and denies changing the first item', async () => {
+      const twoPeriodsActive = makeHabitWithClosedPeriods(2)
+      const closed0 = twoPeriodsActive.archivePeriods[0]
+      const open1 = { from: '2026-05-03', to: null }
+      const seededDoc = {
+        ...habitToDocument(twoPeriodsActive),
+        status: 'archived',
+        archivePeriods: [closed0, open1],
+        updatedAt: '2026-05-03T08:00:00.000Z',
+      }
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/habits/h-two-periods`),
+          seededDoc,
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/habits/h-two-periods`)
+
+      const updatedLastOnly = {
+        ...seededDoc,
+        status: 'active',
+        archivePeriods: [closed0, { from: '2026-05-03', to: '2026-05-05' }],
+        updatedAt: '2026-05-05T08:00:00.000Z',
+      }
+      await assertSucceeds(setDoc(ref, updatedLastOnly))
+
+      const alteredFirstAlso = {
+        ...updatedLastOnly,
+        archivePeriods: [
+          { from: '2026-04-30', to: '2026-05-02' },
+          { from: '2026-05-03', to: '2026-05-05' },
+        ],
+        updatedAt: '2026-05-06T08:00:00.000Z',
+      }
+      await assertFails(setDoc(ref, alteredFirstAlso))
+    })
+
+    it('denies shrinking archivePeriods by 2 on update', async () => {
+      const twoClosed = makeHabitWithClosedPeriods(2)
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/habits/h-ap-shrink`),
+          habitToDocument(twoClosed),
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertFails(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/habits/h-ap-shrink`), {
+          ...habitToDocument(twoClosed),
+          archivePeriods: [],
+          updatedAt: '2026-05-10T08:00:00.000Z',
+        }),
+      )
+    })
+
+    it('allows updating a legacy habit seeded without archivePeriods to add archivePeriods', async () => {
+      const legacyHabit = makeAppHabit({}, 'h-legacy-ap')
+      const legacyDocWithoutPeriods = omitKey(
+        habitToDocument(legacyHabit),
+        'archivePeriods',
+      )
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/habits/h-legacy-ap`),
+          legacyDocWithoutPeriods,
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const archived = archiveHabit(
+        { ...legacyHabit, archivePeriods: [] },
+        { now: UPDATED_NOW, todayKey: '2026-05-02' },
+      )
+      expect(archived.ok).toBe(true)
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/habits/h-legacy-ap`),
+          habitToDocument(archived.habit),
+        ),
+      )
+    })
+
+    it.each([
+      [
+        'first period missing to key',
+        () => ({
+          archivePeriods: [{ from: '2026-05-01' }],
+        }),
+      ],
+      [
+        'last period missing from key',
+        () => ({
+          archivePeriods: [
+            { from: '2026-05-01', to: '2026-05-02' },
+            { to: null },
+          ],
+          status: 'archived',
+        }),
+      ],
+      [
+        'extra key inside first period',
+        () => ({
+          archivePeriods: [{ from: '2026-05-01', to: '2026-05-02', note: 'x' }],
+        }),
+      ],
+      [
+        'extra key inside last period',
+        () => ({
+          archivePeriods: [
+            { from: '2026-05-01', to: '2026-05-02' },
+            { from: '2026-05-03', to: '2026-05-04', reason: 'break' },
+          ],
+        }),
+      ],
+      [
+        'bad from date shape in first period',
+        () => ({
+          archivePeriods: [{ from: '2026/05/01', to: null }],
+          status: 'archived',
+        }),
+      ],
+      [
+        'bad to date shape in last period',
+        () => ({
+          archivePeriods: [
+            { from: '2026-05-01', to: '2026-05-02' },
+            { from: '2026-05-03', to: '05-04-2026' },
+          ],
+        }),
+      ],
+      [
+        'to earlier than from',
+        () => ({
+          archivePeriods: [{ from: '2026-05-05', to: '2026-05-04' }],
+        }),
+      ],
+      [
+        'first item open when size >= 2',
+        () => ({
+          archivePeriods: [
+            { from: '2026-05-01', to: null },
+            { from: '2026-05-03', to: '2026-05-04' },
+          ],
+          status: 'archived',
+        }),
+      ],
+      [
+        'status active with open last period',
+        () => ({
+          archivePeriods: [{ from: '2026-05-01', to: null }],
+          status: 'active',
+        }),
+      ],
+    ])(
+      'denies habit update when archivePeriods has %s',
+      async (_label, buildOverrides) => {
+        const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+        const base = makeAppHabit({}, 'h-ap-deny')
+        const ref = doc(ownerDb, `users/${OWNER_UID}/habits/h-ap-deny`)
+        await assertSucceeds(setDoc(ref, habitToDocument(base)))
+
+        const badUpdateDoc = {
+          ...habitToDocument(base),
+          ...buildOverrides(),
+          updatedAt: UPDATED_NOW,
+        }
+        await assertFails(setDoc(ref, badUpdateDoc))
+      },
+    )
   })
 
   describe('profile rules', () => {

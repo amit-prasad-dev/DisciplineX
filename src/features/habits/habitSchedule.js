@@ -73,3 +73,51 @@ export function isHabitScheduledOn(habit, dateKey) {
     `Unsupported frequencyType: "${String(version.frequencyType)}"`,
   )
 }
+
+/**
+ * Return true if `dateKey` falls inside any `[from, to)` interval in `habit.archivePeriods`
+ * (where `to === null` represents an open-ended period). Missing `archivePeriods` counts as `[]`.
+ * Does not inspect `habit.status`.
+ */
+export function isInArchivePeriod(habit, dateKey) {
+  parseDateKey(dateKey)
+
+  if (!habit || typeof habit !== 'object') {
+    throw new Error('Invalid habit: expected a habit object')
+  }
+
+  if (habit.archivePeriods == null) {
+    return false
+  }
+  if (!Array.isArray(habit.archivePeriods)) {
+    throw new Error('Invalid habit: expected archivePeriods to be an array')
+  }
+
+  for (const period of habit.archivePeriods) {
+    if (!period || typeof period !== 'object') {
+      throw new Error('Invalid archive period: expected an object')
+    }
+    parseDateKey(period.from)
+    if (period.to !== null) {
+      parseDateKey(period.to)
+      if (period.to < period.from) {
+        throw new Error('Invalid archive period: to cannot be earlier than from')
+      }
+    }
+    if (period.from <= dateKey && (period.to === null || dateKey < period.to)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/**
+ * Return true if `habit` is scheduled on `dateKey` and not excluded by `archivePeriods`.
+ * Does not inspect `habit.status`.
+ */
+export function isHabitEligibleOn(habit, dateKey) {
+  return (
+    isHabitScheduledOn(habit, dateKey) && !isInArchivePeriod(habit, dateKey)
+  )
+}

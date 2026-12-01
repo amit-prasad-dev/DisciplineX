@@ -181,6 +181,7 @@ describe('createHabit', () => {
       startDate: '2026-11-10',
       endDate: null,
       status: 'active',
+      archivePeriods: [],
       versions: [
         {
           effectiveFrom: '2026-11-10',
@@ -527,6 +528,53 @@ describe('updateHabitDates', () => {
 })
 
 describe('archiveHabit, restoreHabit, and archived-edit rejection', () => {
+  it('initializes archivePeriods to [] on createHabit and preserves archivePeriods across all update operations', () => {
+    const created = createHabit(BASE_INPUT, {
+      id: 'habit-ap-1',
+      now: '2026-11-10T06:00:00Z',
+    })
+    expect(created.ok).toBe(true)
+    expect(created.habit.archivePeriods).toEqual([])
+
+    const archived = archiveHabit(created.habit, {
+      now: '2026-11-12T06:00:00Z',
+      todayKey: '2026-11-12',
+    }).habit
+    const restored = restoreHabit(archived, {
+      now: '2026-11-14T06:00:00Z',
+      todayKey: '2026-11-14',
+    }).habit
+    const expectedPeriods = [{ from: '2026-11-12', to: '2026-11-14' }]
+    expect(restored.archivePeriods).toEqual(expectedPeriods)
+
+    const d = updateHabitDetails(
+      restored,
+      { name: 'Updated' },
+      { now: '2026-11-15T06:00:00Z' },
+    )
+    expect(d.ok).toBe(true)
+    expect(d.habit.archivePeriods).toEqual(expectedPeriods)
+    expect(d.habit.archivePeriods).not.toBe(restored.archivePeriods)
+
+    const st = updateHabitScheduleOrTarget(
+      d.habit,
+      { targetValue: 90 },
+      { todayKey: '2026-11-15', now: '2026-11-15T07:00:00Z' },
+    )
+    expect(st.ok).toBe(true)
+    expect(st.habit.archivePeriods).toEqual(expectedPeriods)
+    expect(st.habit.archivePeriods).not.toBe(d.habit.archivePeriods)
+
+    const dt = updateHabitDates(
+      st.habit,
+      { endDate: '2026-12-31' },
+      { todayKey: '2026-11-15', now: '2026-11-15T08:00:00Z' },
+    )
+    expect(dt.ok).toBe(true)
+    expect(dt.habit.archivePeriods).toEqual(expectedPeriods)
+    expect(dt.habit.archivePeriods).not.toBe(st.habit.archivePeriods)
+  })
+
   it('archives and restores idempotently without modifying versions, and rejects edits on archived habits', () => {
     const active = createHabit(BASE_INPUT, {
       id: 'habit-1',
@@ -534,14 +582,21 @@ describe('archiveHabit, restoreHabit, and archived-edit rejection', () => {
     }).habit
     const beforeSnapshot = deepClone(active)
 
-    const archivedResult = archiveHabit(active, { now: '2026-11-27T10:00:00Z' })
+    const archivedResult = archiveHabit(active, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: '2026-11-27',
+    })
     expect(active).toEqual(beforeSnapshot)
     expect(archivedResult.ok).toBe(true)
     expect(archivedResult.habit.status).toBe('archived')
+    expect(archivedResult.habit.archivePeriods).toEqual([
+      { from: '2026-11-27', to: null },
+    ])
     expect(archivedResult.habit.versions).toEqual(beforeSnapshot.versions)
 
     const archivedAgain = archiveHabit(archivedResult.habit, {
       now: '2026-11-27T11:00:00Z',
+      todayKey: '2026-11-27',
     })
     expect(archivedAgain.ok).toBe(true)
     expect(archivedAgain.habit).toBe(archivedResult.habit)
@@ -572,15 +627,150 @@ describe('archiveHabit, restoreHabit, and archived-edit rejection', () => {
 
     const restored = restoreHabit(archivedResult.habit, {
       now: '2026-11-28T08:00:00Z',
+      todayKey: '2026-11-28',
     })
     expect(restored.ok).toBe(true)
     expect(restored.habit.status).toBe('active')
+    expect(restored.habit.archivePeriods).toEqual([
+      { from: '2026-11-27', to: '2026-11-28' },
+    ])
     expect(restored.habit.versions).toEqual(beforeSnapshot.versions)
 
     const restoredAgain = restoreHabit(restored.habit, {
       now: '2026-11-28T09:00:00Z',
+      todayKey: '2026-11-28',
     })
     expect(restoredAgain.ok).toBe(true)
     expect(restoredAgain.habit).toBe(restored.habit)
+  })
+
+  it('requires a valid todayKey on archiveHabit and restoreHabit', () => {
+    const active = createHabit(BASE_INPUT, {
+      id: 'habit-req',
+      now: '2026-11-10T06:00:00Z',
+    }).habit
+    expect(() =>
+      archiveHabit(active, { now: '2026-11-27T10:00:00Z' }),
+    ).toThrow()
+    expect(() =>
+      archiveHabit(active, { now: '2026-11-27T10:00:00Z', todayKey: '2026-02-30' }),
+    ).toThrow()
+
+    const archived = { ...active, status: 'archived' }
+    expect(() =>
+      restoreHabit(archived, { now: '2026-11-27T10:00:00Z' }),
+    ).toThrow()
+    expect(() =>
+      restoreHabit(archived, { now: '2026-11-27T10:00:00Z', todayKey: 'bad' }),
+    ).toThrow()
+  })
+
+  it('handles same-day collapse and archive -> restore -> archive on the same day', () => {
+    const today = '2026-11-27'
+    const active = createHabit(BASE_INPUT, {
+      id: 'habit-same-day',
+      now: '2026-11-10T06:00:00Z',
+    }).habit
+
+    const arch1 = archiveHabit(active, {
+      now: '2026-11-27T08:00:00Z',
+      todayKey: today,
+    })
+    expect(arch1.ok).toBe(true)
+    expect(arch1.habit.archivePeriods).toEqual([{ from: today, to: null }])
+
+    const restSameDay = restoreHabit(arch1.habit, {
+      now: '2026-11-27T09:00:00Z',
+      todayKey: today,
+    })
+    expect(restSameDay.ok).toBe(true)
+    expect(restSameDay.habit.status).toBe('active')
+    expect(restSameDay.habit.archivePeriods).toEqual([])
+
+    const arch2 = archiveHabit(restSameDay.habit, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: today,
+    })
+    expect(arch2.ok).toBe(true)
+    expect(arch2.habit.status).toBe('archived')
+    expect(arch2.habit.archivePeriods).toEqual([{ from: today, to: null }])
+  })
+
+  it('blocks archiving at MAX_ARCHIVE_PERIODS (50) and rejects corrupt active habit with open last period', () => {
+    const active = createHabit(BASE_INPUT, {
+      id: 'habit-cap',
+      now: '2026-01-01T06:00:00Z',
+    }).habit
+
+    const fiftyPeriods = Array.from({ length: 50 }, (_, i) => ({
+      from: `2026-01-${String(Math.floor(i / 2) + 1).padStart(2, '0')}`,
+      to: `2026-01-${String(Math.floor(i / 2) + 2).padStart(2, '0')}`,
+    }))
+    const atCap = { ...active, archivePeriods: fiftyPeriods }
+    const blockedCap = archiveHabit(atCap, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: '2026-11-27',
+    })
+    expect(blockedCap).toEqual({
+      ok: false,
+      errors: {
+        form: 'This habit has been archived and restored too many times.',
+      },
+    })
+
+    const corruptOpenActive = {
+      ...active,
+      status: 'active',
+      archivePeriods: [{ from: '2026-11-20', to: null }],
+    }
+    const blockedCorrupt = archiveHabit(corruptOpenActive, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: '2026-11-27',
+    })
+    expect(blockedCorrupt).toEqual({
+      ok: false,
+      errors: { form: "This habit can't be archived right now." },
+    })
+  })
+
+  it('restoreHabit inspects only the last period and keeps legacy archived habits without open period untouched', () => {
+    const active = createHabit(BASE_INPUT, {
+      id: 'habit-restore-last',
+      now: '2026-01-01T06:00:00Z',
+    }).habit
+
+    const multiPeriodsArchived = {
+      ...active,
+      status: 'archived',
+      archivePeriods: [
+        { from: '2026-05-01', to: '2026-05-03' },
+        { from: '2026-06-01', to: '2026-06-04' },
+        { from: '2026-11-20', to: null },
+      ],
+    }
+    const restoredMulti = restoreHabit(multiPeriodsArchived, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: '2026-11-27',
+    })
+    expect(restoredMulti.ok).toBe(true)
+    expect(restoredMulti.habit.status).toBe('active')
+    expect(restoredMulti.habit.archivePeriods).toEqual([
+      { from: '2026-05-01', to: '2026-05-03' },
+      { from: '2026-06-01', to: '2026-06-04' },
+      { from: '2026-11-20', to: '2026-11-27' },
+    ])
+
+    const legacyArchived = {
+      ...active,
+      status: 'archived',
+      archivePeriods: [],
+    }
+    const restoredLegacy = restoreHabit(legacyArchived, {
+      now: '2026-11-27T10:00:00Z',
+      todayKey: '2026-11-27',
+    })
+    expect(restoredLegacy.ok).toBe(true)
+    expect(restoredLegacy.habit.status).toBe('active')
+    expect(restoredLegacy.habit.archivePeriods).toEqual([])
   })
 })

@@ -103,11 +103,12 @@ function createHarness({
   }
 
   let currentNow = now
+  let currentTodayKey = todayKey
   const controller = createHabitsController({
     uid,
     service,
     getNow: () => currentNow,
-    getTodayKey: () => todayKey,
+    getTodayKey: () => currentTodayKey,
     timers: timerHarness.timers,
     saveTimeoutMs,
     slowLoadMs,
@@ -120,6 +121,9 @@ function createHarness({
     uid,
     setNow: (nextNow) => {
       currentNow = nextNow
+    },
+    setTodayKey: (nextTodayKey) => {
+      currentTodayKey = nextTodayKey
     },
   }
 }
@@ -329,11 +333,13 @@ describe('createHabitsController', () => {
     const arch = await controller.archiveHabit('new-habit-1')
     expect(arch.ok).toBe(true)
     expect(arch.habit.status).toBe('archived')
+    expect(arch.habit.archivePeriods).toEqual([{ from: '2026-05-05', to: null }])
     expect(selectArchivedHabits(controller.getState())).toHaveLength(1)
 
     const rest = await controller.restoreHabit('new-habit-1')
     expect(rest.ok).toBe(true)
     expect(rest.habit.status).toBe('active')
+    expect(rest.habit.archivePeriods).toEqual([])
     expect(controller.getState().habits.map((h) => h.id)).toEqual([
       'h-existing',
       'new-habit-1',
@@ -373,8 +379,24 @@ describe('createHabitsController', () => {
     const asyncArchErr = await controller.archiveHabit('missing')
     const syncArchErr = archiveHabitInList([h1], 'missing', {
       now: '2026-05-05T10:00:00.000Z',
+      todayKey: '2026-05-05',
     })
     expect(asyncArchErr.errors).toEqual(syncArchErr.errors)
+
+    const fiftyClosed = Array.from({ length: 50 }, (_, i) => ({
+      from: `2026-01-${String(Math.floor(i / 2) + 1).padStart(2, '0')}`,
+      to: `2026-01-${String(Math.floor(i / 2) + 2).padStart(2, '0')}`,
+    }))
+    const hCap = { ...makeHabit('h-cap'), archivePeriods: fiftyClosed }
+    const capHarness = await startReadyHarness({ habits: [hCap] })
+    const capErr = await capHarness.controller.archiveHabit('h-cap')
+    expect(capErr).toEqual({
+      ok: false,
+      errors: {
+        form: 'This habit has been archived and restored too many times.',
+      },
+    })
+    expect(capHarness.service.saveHabit).not.toHaveBeenCalled()
   })
 
   it('refuses mutations while loading or loadError', async () => {

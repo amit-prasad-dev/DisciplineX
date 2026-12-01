@@ -1,6 +1,11 @@
 import { compareDateKeys, parseDateKey } from '../../utils/date.js'
 import { HABIT_STATUSES } from '../habits/habitConstants.js'
-import { getEffectiveVersion, isHabitScheduledOn } from '../habits/habitSchedule.js'
+import {
+  getEffectiveVersion,
+  isHabitEligibleOn,
+  isHabitScheduledOn,
+  isInArchivePeriod,
+} from '../habits/habitSchedule.js'
 import { HABIT_ID_PATTERN, MAX_NUMERIC_VALUE } from './dailyConstants.js'
 import { deriveHabitDailyState } from './dailyState.js'
 
@@ -9,6 +14,7 @@ export const LOG_EDITABILITY_REASONS = Object.freeze({
   BEFORE_START: 'before-start',
   AFTER_END: 'after-end',
   FUTURE: 'future',
+  ARCHIVE_PERIOD: 'archive-period',
   NOT_SCHEDULED: 'not-scheduled',
 })
 
@@ -20,6 +26,8 @@ export const LOG_EDITABILITY_MESSAGES = Object.freeze({
   [LOG_EDITABILITY_REASONS.AFTER_END]:
     'This habit had already ended before the selected date.',
   [LOG_EDITABILITY_REASONS.FUTURE]: 'Future dates cannot be logged yet.',
+  [LOG_EDITABILITY_REASONS.ARCHIVE_PERIOD]:
+    'This habit was archived on the selected date.',
   [LOG_EDITABILITY_REASONS.NOT_SCHEDULED]:
     'This habit is not scheduled on the selected date.',
 })
@@ -94,6 +102,10 @@ export function getLogEditability({ habit, dateKey, todayKey } = {}) {
 
   if (dayComparison > 0) {
     return { editable: false, reason: LOG_EDITABILITY_REASONS.FUTURE }
+  }
+
+  if (isInArchivePeriod(habit, dateKey)) {
+    return { editable: false, reason: LOG_EDITABILITY_REASONS.ARCHIVE_PERIOD }
   }
 
   if (!isHabitScheduledOn(habit, dateKey)) {
@@ -303,7 +315,7 @@ export function getTrackerEntries({
     if (habit.status !== HABIT_STATUSES.ACTIVE) {
       continue
     }
-    if (!isHabitScheduledOn(habit, dateKey)) {
+    if (!isHabitEligibleOn(habit, dateKey)) {
       continue
     }
 

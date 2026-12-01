@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { HABIT_FIELD_LIMITS } from '../../features/habits/habitConstants.js'
 import { createHabit } from '../../features/habits/habitOperations.js'
+import { validateStoredHabitDocument } from '../../features/habits/habitValidation.js'
 import { documentToHabit, habitToDocument } from './habitDocument.js'
 
 function makeBooleanHabit() {
@@ -74,6 +75,7 @@ describe('habitToDocument', () => {
     expect(docData.description).toBeNull()
     expect(docData.icon).toBeNull()
     expect(docData.endDate).toBeNull()
+    expect(docData.archivePeriods).toEqual([])
     expect(docData.versions[0].targetValue).toBeNull()
     expect(docData.versions[0].targetUnit).toBeNull()
 
@@ -92,6 +94,7 @@ describe('habitToDocument', () => {
     const snapshotBefore = structuredClone(habit)
 
     const docData = habitToDocument(habit)
+    docData.archivePeriods.push({ from: '2026-05-02', to: null })
     docData.versions[0].scheduledWeekdays.push('sun')
     docData.name = 'Mutated'
 
@@ -126,6 +129,64 @@ describe('documentToHabit', () => {
       ],
     })
     expect(documentToHabit('habitMax1', maxTargetDoc).ok).toBe(true)
+
+    const closedActive = {
+      ...boolHabit,
+      archivePeriods: [{ from: '2026-05-02', to: '2026-05-04' }],
+    }
+    expect(documentToHabit(closedActive.id, habitToDocument(closedActive))).toEqual({
+      ok: true,
+      habit: closedActive,
+    })
+
+    const openArchived = {
+      ...boolHabit,
+      status: 'archived',
+      archivePeriods: [
+        { from: '2026-05-02', to: '2026-05-04' },
+        { from: '2026-05-10', to: null },
+      ],
+    }
+    expect(documentToHabit(openArchived.id, habitToDocument(openArchived))).toEqual({
+      ok: true,
+      habit: openArchived,
+    })
+
+    const legacyClosedArchived = makeValidStoredDoc({
+      status: 'archived',
+      archivePeriods: [{ from: '2026-05-02', to: '2026-05-04' }],
+    })
+    expect(documentToHabit('legacy-arch-closed', legacyClosedArchived).ok).toBe(true)
+  })
+
+  it('reads legacy documents missing archivePeriods as [] without mutating input, while rejecting other missing keys and strict writes', () => {
+    const legacyDoc = makeValidStoredDoc()
+    delete legacyDoc.archivePeriods
+    const beforeSnapshot = structuredClone(legacyDoc)
+
+    expect(documentToHabit('legacy-1', legacyDoc)).toEqual({
+      ok: true,
+      habit: { ...makeBooleanHabit(), id: 'legacy-1', archivePeriods: [] },
+    })
+    expect(legacyDoc).toEqual(beforeSnapshot)
+
+    expect(validateStoredHabitDocument('legacy-1', legacyDoc)).toEqual({
+      ok: false,
+      reason: 'missing-keys',
+    })
+
+    const legacyWithExtra = { ...legacyDoc, unexpectedField: true }
+    expect(documentToHabit('legacy-1', legacyWithExtra)).toEqual({
+      ok: false,
+      reason: 'unknown-keys',
+    })
+
+    const legacyMissingStatus = { ...legacyDoc }
+    delete legacyMissingStatus.status
+    expect(documentToHabit('legacy-1', legacyMissingStatus)).toEqual({
+      ok: false,
+      reason: 'missing-keys',
+    })
   })
 
   const tooManyVersions = Array.from({ length: 401 }, (_, i) => {
@@ -588,6 +649,93 @@ describe('documentToHabit', () => {
         ],
       }),
       expectedCode: 'target-time-label-on-numeric',
+    },
+    {
+      label: 'archivePeriods not an array',
+      id: 'h1',
+      data: makeValidStoredDoc({ archivePeriods: 'none' }),
+      expectedCode: 'invalid-archive-periods-array',
+    },
+    {
+      label: 'archivePeriods over max 50 items',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: Array.from({ length: 51 }, (_, i) => ({
+          from: `2026-05-${String((i % 20) + 1).padStart(2, '0')}`,
+          to: `2026-05-${String((i % 20) + 2).padStart(2, '0')}`,
+        })),
+      }),
+      expectedCode: 'invalid-archive-periods-array',
+    },
+    {
+      label: 'archive period missing to key',
+      id: 'h1',
+      data: makeValidStoredDoc({ archivePeriods: [{ from: '2026-05-02' }] }),
+      expectedCode: 'invalid-archive-period-keys',
+    },
+    {
+      label: 'archive period unknown extra key',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: [{ from: '2026-05-02', to: '2026-05-03', note: 'x' }],
+      }),
+      expectedCode: 'invalid-archive-period-keys',
+    },
+    {
+      label: 'archive period invalid from date',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: [{ from: '2026-02-30', to: null }],
+      }),
+      expectedCode: 'invalid-archive-period-dates',
+    },
+    {
+      label: 'archive period invalid to date',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: [{ from: '2026-05-02', to: '2026-02-30' }],
+      }),
+      expectedCode: 'invalid-archive-period-dates',
+    },
+    {
+      label: 'archive period to earlier than from',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: [{ from: '2026-05-05', to: '2026-05-04' }],
+      }),
+      expectedCode: 'invalid-archive-period-dates',
+    },
+    {
+      label: 'open archive period not last in array',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        status: 'archived',
+        archivePeriods: [
+          { from: '2026-05-02', to: null },
+          { from: '2026-05-05', to: '2026-05-06' },
+        ],
+      }),
+      expectedCode: 'invalid-archive-period-order',
+    },
+    {
+      label: 'archive periods overlapping or out of order (from < previous to)',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        archivePeriods: [
+          { from: '2026-05-02', to: '2026-05-06' },
+          { from: '2026-05-05', to: '2026-05-08' },
+        ],
+      }),
+      expectedCode: 'invalid-archive-period-order',
+    },
+    {
+      label: 'active habit with open last archive period',
+      id: 'h1',
+      data: makeValidStoredDoc({
+        status: 'active',
+        archivePeriods: [{ from: '2026-05-02', to: null }],
+      }),
+      expectedCode: 'open-archive-period-on-active-habit',
     },
   ]
 

@@ -277,14 +277,14 @@ export function updateHabitInList(
   })
 }
 
-export function archiveHabitInList(habits, habitId, { now }) {
+export function archiveHabitInList(habits, habitId, { now, todayKey }) {
   return applyOperationById(habits, habitId, (habit) =>
-    archiveHabit(habit, { now }),
+    archiveHabit(habit, { now, todayKey }),
   )
 }
 
-export function restoreHabitInList(habits, habitId, { now }) {
+export function restoreHabitInList(habits, habitId, { now, todayKey }) {
   return applyOperationById(habits, habitId, (habit) =>
-    restoreHabit(habit, { now }),
+    restoreHabit(habit, { now, todayKey }),
   )
 }

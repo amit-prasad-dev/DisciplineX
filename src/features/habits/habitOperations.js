@@ -1,5 +1,5 @@
 import { parseDateKey } from '../../utils/date.js'
-import { HABIT_STATUSES } from './habitConstants.js'
+import { HABIT_STATUSES, MAX_ARCHIVE_PERIODS } from './habitConstants.js'
 import {
   validateAndNormalizeHabitInput,
   validateDetailsFields,
@@ -60,9 +60,19 @@ function cloneVersion(version) {
   }
 }
 
+function cloneArchivePeriod(period) {
+  return {
+    from: period.from,
+    to: period.to ?? null,
+  }
+}
+
 function cloneHabit(habit) {
   return {
     ...habit,
+    archivePeriods: Array.isArray(habit.archivePeriods)
+      ? habit.archivePeriods.map(cloneArchivePeriod)
+      : [],
     versions: habit.versions.map(cloneVersion),
   }
 }
@@ -117,6 +127,7 @@ export function createHabit(input, { id, now } = {}) {
       startDate: normalized.startDate,
       endDate: normalized.endDate,
       status: HABIT_STATUSES.ACTIVE,
+      archivePeriods: [],
       versions: [
         {
           effectiveFrom: normalized.startDate,
@@ -317,7 +328,7 @@ export function updateHabitScheduleOrTarget(
   return {
     ok: true,
     habit: {
-      ...habit,
+      ...cloneHabit(habit),
       targetTimeLabel: nextTargetTimeLabel,
       versions: nextVersions,
       updatedAt: now,
@@ -425,12 +436,33 @@ export function updateHabitDates(habit, changes, { todayKey, now } = {}) {
   return { ok: true, habit: nextHabit }
 }
 
-export function archiveHabit(habit, { now } = {}) {
+export function archiveHabit(habit, { now, todayKey } = {}) {
   assertValidHabit(habit)
   assertNonEmptyString(now, 'now')
+  parseDateKey(todayKey)
 
   if (habit.status === HABIT_STATUSES.ARCHIVED) {
     return { ok: true, habit }
+  }
+
+  const currentPeriods = Array.isArray(habit.archivePeriods)
+    ? habit.archivePeriods.map(cloneArchivePeriod)
+    : []
+  const lastPeriod = currentPeriods[currentPeriods.length - 1]
+  if (lastPeriod && lastPeriod.to === null) {
+    return {
+      ok: false,
+      errors: { form: "This habit can't be archived right now." },
+    }
+  }
+
+  if (currentPeriods.length >= MAX_ARCHIVE_PERIODS) {
+    return {
+      ok: false,
+      errors: {
+        form: 'This habit has been archived and restored too many times.',
+      },
+    }
   }
 
   return {
@@ -438,17 +470,39 @@ export function archiveHabit(habit, { now } = {}) {
     habit: {
       ...cloneHabit(habit),
       status: HABIT_STATUSES.ARCHIVED,
+      archivePeriods: [...currentPeriods, { from: todayKey, to: null }],
       updatedAt: now,
     },
   }
 }
 
-export function restoreHabit(habit, { now } = {}) {
+export function restoreHabit(habit, { now, todayKey } = {}) {
   assertValidHabit(habit)
   assertNonEmptyString(now, 'now')
+  parseDateKey(todayKey)
 
   if (habit.status === HABIT_STATUSES.ACTIVE) {
     return { ok: true, habit }
+  }
+
+  const nextPeriods = Array.isArray(habit.archivePeriods)
+    ? habit.archivePeriods.map(cloneArchivePeriod)
+    : []
+
+  if (nextPeriods.length > 0) {
+    const lastIndex = nextPeriods.length - 1
+    const lastPeriod = nextPeriods[lastIndex]
+    if (lastPeriod && lastPeriod.to === null) {
+      if (lastPeriod.from === todayKey) {
+        nextPeriods.pop()
+      } else if (lastPeriod.from < todayKey) {
+        nextPeriods[lastIndex] = { from: lastPeriod.from, to: todayKey }
+      } else {
+        throw new Error(
+          'Cannot restore a habit earlier than its archive start date.',
+        )
+      }
+    }
   }
 
   return {
@@ -456,6 +510,7 @@ export function restoreHabit(habit, { now } = {}) {
     habit: {
       ...cloneHabit(habit),
       status: HABIT_STATUSES.ACTIVE,
+      archivePeriods: nextPeriods,
       updatedAt: now,
     },
   }

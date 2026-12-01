@@ -125,6 +125,30 @@ describe('deriveHabitDailyState', () => {
       { habit: makeDailyHabit({ status: 'archived' }), dateKey: TODAY, todayKey: TODAY, log: null },
       DAILY_STATES.PENDING,
     ],
+    [
+      'notScheduled inside closed archivePeriod even when a completed log exists',
+      {
+        habit: makeDailyHabit({
+          archivePeriods: [{ from: '2026-11-27', to: '2026-11-29' }],
+        }),
+        dateKey: YESTERDAY,
+        todayKey: TODAY,
+        log: makeLog({ date: YESTERDAY, completed: true }),
+      },
+      DAILY_STATES.NOT_SCHEDULED,
+    ],
+    [
+      'eligible on the restore date (to boundary of [from, to))',
+      {
+        habit: makeDailyHabit({
+          archivePeriods: [{ from: '2026-11-27', to: TODAY }],
+        }),
+        dateKey: TODAY,
+        todayKey: TODAY,
+        log: null,
+      },
+      DAILY_STATES.PENDING,
+    ],
   ])('%s', (_label, args, expectedState) => {
     expect(deriveHabitDailyState(args)).toBe(expectedState)
   })

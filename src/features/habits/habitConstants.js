@@ -36,6 +36,8 @@ export const TARGET_TYPES = Object.freeze(['boolean', 'numeric'])
 
 export const MAX_NUMERIC_VALUE = 100000
 
+export const MAX_ARCHIVE_PERIODS = 50
+
 export const HABIT_FIELD_LIMITS = Object.freeze({
   nameMaxLength: 80,
   descriptionMaxLength: 300,

@@ -135,6 +135,7 @@ describe('habitStoreLogic', () => {
 
     const archivedRes = archiveHabitInList(datesRes.habits, 'h-1', {
       now: '2026-11-27T08:20:00Z',
+      todayKey: '2026-11-27',
     })
     expect(archivedRes.ok).toBe(true)
     expect(selectActiveHabits(archivedRes.habits).map((h) => h.id)).toEqual([
@@ -146,9 +147,13 @@ describe('habitStoreLogic', () => {
     expect(archivedRes.habits[1]).toEqual(datesRes.habits[1])
 
     const restoredRes = restoreHabitInList(archivedRes.habits, 'h-1', {
-      now: '2026-11-27T08:25:00Z',
+      now: '2026-11-28T08:25:00Z',
+      todayKey: '2026-11-28',
     })
     expect(restoredRes.ok).toBe(true)
+    expect(restoredRes.habits[0].archivePeriods).toEqual([
+      { from: '2026-11-27', to: '2026-11-28' },
+    ])
     expect(selectActiveHabits(restoredRes.habits).map((h) => h.id)).toEqual([
       'h-1',
       'h-2',
@@ -204,9 +209,11 @@ describe('habitStoreLogic', () => {
       ),
       archiveHabitInList(list, 'missing-id', {
         now: '2026-11-27T08:00:00Z',
+        todayKey: '2026-11-27',
       }),
       restoreHabitInList(list, 'missing-id', {
         now: '2026-11-27T08:00:00Z',
+        todayKey: '2026-11-27',
       }),
     ]) {
       expect(missingResult.ok).toBe(false)
@@ -437,6 +444,7 @@ describe('updateHabitInList (atomic multi-group update)', () => {
 
     const archivedList = archiveHabitInList(list, 'h-1', {
       now: '2026-11-27T08:00:00Z',
+      todayKey: '2026-11-27',
     }).habits
 
     const editArchived = updateHabitInList(
@@ -447,6 +455,21 @@ describe('updateHabitInList (atomic multi-group update)', () => {
     )
     expect(editArchived.ok).toBe(false)
     expect(editArchived.errors.form).toBeTruthy()
+
+    const restoredList = restoreHabitInList(archivedList, 'h-1', {
+      now: '2026-11-28T08:00:00Z',
+      todayKey: '2026-11-28',
+    }).habits
+    const updatedRestored = updateHabitInList(
+      restoredList,
+      'h-1',
+      { details: { name: 'Updated Restored' } },
+      { todayKey: '2026-11-28', now: '2026-11-28T09:00:00Z' },
+    )
+    expect(updatedRestored.ok).toBe(true)
+    expect(updatedRestored.habit.archivePeriods).toEqual([
+      { from: '2026-11-27', to: '2026-11-28' },
+    ])
   })
 
   it('enforces MAX_HABITS_PER_USER (100) including invalidCount', () => {
