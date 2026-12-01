@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import EmptyState from '../../components/common/EmptyState.jsx'
 import ErrorState from '../../components/common/ErrorState.jsx'
 import LoadingState from '../../components/common/LoadingState.jsx'
 import { useDailyLogs, useDailyLogsDate } from '../../hooks/useDailyLogs.js'
 import { useHabits } from '../../hooks/useHabits.js'
 import { useTodayKey } from '../../hooks/useTodayKey.js'
+import { resolveInitialTrackerDate } from '../calendar/calendarView.js'
 import {
   HabitsInvalidNotice,
   HabitsLoadErrorBlock,
@@ -40,8 +41,45 @@ export default function DailyTrackerPage() {
     unconfirmedMessage: habitsUnconfirmedMessage,
   } = habitsSnapshot
   const habitsViewState = getHabitsViewState(habitsSnapshot)
+  const areHabitsReady =
+    habitsViewState === 'ready' || habitsViewState === 'unconfirmed'
 
-  const [selectedDate, setSelectedDate] = useState(todayKey)
+  const [searchParams] = useSearchParams()
+  const [initialDateParam] = useState(() => searchParams.get('date'))
+  const hasUserChosenDateRef = useRef(false)
+  const hasAppliedDateParamRef = useRef(areHabitsReady)
+
+  const [selectedDate, setSelectedDate] = useState(() => {
+    if (!areHabitsReady) {
+      return todayKey
+    }
+    const initialLimits = getDateNavLimits({ habits, todayKey })
+    return (
+      resolveInitialTrackerDate({
+        dateParam: searchParams.get('date'),
+        limits: initialLimits,
+        hasUserChosenDate: false,
+        areHabitsReady: true,
+      }) ?? todayKey
+    )
+  })
+
+  useEffect(() => {
+    if (hasAppliedDateParamRef.current || !areHabitsReady) {
+      return
+    }
+    hasAppliedDateParamRef.current = true
+    const limits = getDateNavLimits({ habits, todayKey })
+    const resolvedDate = resolveInitialTrackerDate({
+      dateParam: initialDateParam,
+      limits,
+      hasUserChosenDate: hasUserChosenDateRef.current,
+      areHabitsReady,
+    })
+    if (resolvedDate) {
+      setSelectedDate(resolvedDate)
+    }
+  }, [areHabitsReady, habits, initialDateParam, todayKey])
   const {
     isSaving,
     status: logsControllerStatus,
@@ -82,6 +120,7 @@ export default function DailyTrackerPage() {
         : ''
 
   function handleSelectDate(nextDateKey) {
+    hasUserChosenDateRef.current = true
     setSaveError('')
     setSelectedDate(nextDateKey)
   }
