@@ -192,6 +192,19 @@ export function compareDateKeys(a, b) {
 }
 
 /**
+ * Return the signed integer number of calendar days from `a` to `b` (`b - a`),
+ * negative when `a > b`, using pure Gregorian calendar arithmetic.
+ */
+export function daysBetweenDateKeys(a, b) {
+  const start = parseDateKey(a)
+  const end = parseDateKey(b)
+  return (
+    daysFromCivil(end.year, end.month, end.day) -
+    daysFromCivil(start.year, start.month, start.day)
+  )
+}
+
+/**
  * Add an integer number of days (positive, zero, or negative) to a YYYY-MM-DD
  * date key using pure Gregorian calendar arithmetic.
  */

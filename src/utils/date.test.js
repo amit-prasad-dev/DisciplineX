@@ -5,6 +5,7 @@ import {
   WEEK_START_KEY,
   addDaysToDateKey,
   compareDateKeys,
+  daysBetweenDateKeys,
   formatLocalDate,
   getLocalDateKey,
   getWeekdayKeyFromDateKey,
@@ -173,5 +174,27 @@ describe('addDaysToDateKey', () => {
     ['string days', '2026-11-29', '1'],
   ])('throws on %s', (_label, dateKey, days) => {
     expect(() => addDaysToDateKey(dateKey, days)).toThrow()
+  })
+})
+
+describe('daysBetweenDateKeys', () => {
+  it.each([
+    ['same day', '2026-11-29', '2026-11-29', 0],
+    ['forward 1 day', '2026-11-29', '2026-11-30', 1],
+    ['backward negative', '2026-11-30', '2026-11-25', -5],
+    ['year boundary', '2025-12-31', '2026-01-01', 1],
+    ['non-leap year', '2026-05-01', '2027-05-01', 365],
+    ['leap year', '2028-01-01', '2029-01-01', 366],
+    ['729 days (730-day duration - 1)', '2026-01-01', '2027-12-31', 729],
+  ])('%s', (_label, a, b, expected) => {
+    expect(daysBetweenDateKeys(a, b)).toBe(expected)
+  })
+
+  it.each([
+    ['invalid first key', '2026-02-29', '2026-03-01'],
+    ['invalid second key', '2026-03-01', '2026-13-01'],
+    ['non-string key', null, '2026-03-01'],
+  ])('throws on %s', (_label, a, b) => {
+    expect(() => daysBetweenDateKeys(a, b)).toThrow()
   })
 })

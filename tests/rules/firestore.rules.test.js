@@ -44,6 +44,15 @@ import {
   documentToDailyLog,
 } from '../../src/services/dailyLogs/dailyLogDocument.js'
 import {
+  abandonChallenge,
+  createChallenge,
+  extendChallenge,
+} from '../../src/features/challenges/challengeOperations.js'
+import {
+  challengeToDocument,
+  documentToChallenge,
+} from '../../src/services/challenges/challengeDocument.js'
+import {
   documentToHabit,
   habitToDocument,
 } from '../../src/services/habits/habitDocument.js'
@@ -119,6 +128,41 @@ function makeValidProfileDoc(overrides = {}) {
     ...profileToDocument(
       createProfile({ now: CREATED_NOW, timeZone: 'Asia/Kolkata' }),
     ),
+    ...overrides,
+  }
+}
+
+function makeAppChallenge({
+  id = 'chalFixture1',
+  habitIds = ['habitFixture1'],
+  overrides = {},
+} = {}) {
+  const habits = habitIds.map((habitId) => makeAppHabit({}, habitId))
+  const res = createChallenge(
+    {
+      title: '30-Day Consistency',
+      description: 'Stay steady every day',
+      startDate: '2026-05-01',
+      durationDays: 30,
+      successRule: { type: 'allDays' },
+      linkedHabitIds: habitIds,
+      ...overrides,
+    },
+    { id, now: CREATED_NOW, todayKey: '2026-05-01', habits },
+  )
+  expect(res.ok).toBe(true)
+  return res.challenge
+}
+
+function makeValidChallengeDoc(overrides = {}, options = {}) {
+  const challenge = makeAppChallenge(options)
+  const docPayload = challengeToDocument(challenge)
+  expect(documentToChallenge(challenge.id, docPayload)).toEqual({
+    ok: true,
+    challenge,
+  })
+  return {
+    ...docPayload,
     ...overrides,
   }
 }
@@ -293,21 +337,11 @@ describe('firestore.rules', () => {
       await assertFails(getDoc(doc(ownerDb, `users/${OWNER_UID}/profile/other`)))
     })
 
-    it('keeps challenges owner-only read/write/delete before Phase 7', async () => {
-      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
-      const docRef = doc(ownerDb, `users/${OWNER_UID}/challenges/sample-1`)
-
-      await assertSucceeds(setDoc(docRef, { label: 'fake-challenges' }))
-      await assertSucceeds(getDoc(docRef))
-      await assertSucceeds(updateDoc(docRef, { label: 'updated-challenges' }))
-      await assertSucceeds(deleteDoc(docRef))
-    })
-
     it.each([
       ['profile', 'main', makeValidProfileDoc()],
       ['habits', 'seeded-1', makeValidHabitDoc()],
       ['dailyLogs', '2026-05-01_habitFixture1', makeValidDailyLogDoc()],
-      ['challenges', 'seeded-1', { label: 'seeded' }],
+      ['challenges', 'seeded-1', makeValidChallengeDoc()],
     ])(
       'denies unauthenticated read, query, and write on %s',
       async (colName, docId, seededData) => {
@@ -353,7 +387,7 @@ describe('firestore.rules', () => {
       ['profile', 'main', makeValidProfileDoc()],
       ['habits', 'h1', makeValidHabitDoc()],
       ['dailyLogs', '2026-05-01_habitFixture1', makeValidDailyLogDoc()],
-      ['challenges', 'h1', { label: 'seeded' }],
+      ['challenges', 'h1', makeValidChallengeDoc()],
     ])(
       'denies a signed-in non-owner on the owner %s collection',
       async (colName, docId, payload) => {
@@ -397,6 +431,10 @@ describe('firestore.rules', () => {
           doc(ctx.firestore(), `users/${OTHER_UID}/dailyLogs/2026-05-01_habitFixture1`),
           makeValidDailyLogDoc(),
         )
+        await setDoc(
+          doc(ctx.firestore(), `users/${OTHER_UID}/challenges/chal-1`),
+          makeValidChallengeDoc(),
+        )
       })
 
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
@@ -414,6 +452,15 @@ describe('firestore.rules', () => {
         setDoc(
           doc(ownerDb, `users/${OTHER_UID}/dailyLogs/2026-05-01_habitFixture2`),
           makeValidDailyLogDoc({ habitId: 'habitFixture2' }),
+        ),
+      )
+      await assertFails(
+        getDoc(doc(ownerDb, `users/${OTHER_UID}/challenges/chal-1`)),
+      )
+      await assertFails(
+        setDoc(
+          doc(ownerDb, `users/${OTHER_UID}/challenges/chal-2`),
+          makeValidChallengeDoc({}, { id: 'chal-2' }),
         ),
       )
     })
@@ -2124,6 +2171,473 @@ describe('firestore.rules', () => {
         deleteDoc(
           doc(otherDb, `users/${OWNER_UID}/dailyLogs/2026-05-01_habitDel1`),
         ),
+      )
+    })
+  })
+
+  describe('challenges validation & immutability', () => {
+    it.each([
+      ['allDays with 1 habit', { id: 'cAll1', habitIds: ['h1'], overrides: { successRule: { type: 'allDays' }, durationDays: 1 } }],
+      ['minPercent 50 with 20 linked habits', { id: 'cMin50', habitIds: Array.from({ length: 20 }, (_, i) => `h${i + 1}`), overrides: { successRule: { type: 'minPercent', percent: 50 }, durationDays: 365 } }],
+      ['minPercent 100 with 80-char title and null description', { id: 'cMin100', habitIds: ['h1'], overrides: { title: 't'.repeat(80), description: null, successRule: { type: 'minPercent', percent: 100 } } }],
+      ['300-char description', { id: 'cDesc300', habitIds: ['h1'], overrides: { description: 'd'.repeat(300) } }],
+    ])('allows valid challenge creation (%s)', async (_label, options) => {
+      const challengeDoc = makeValidChallengeDoc({}, options)
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertSucceeds(
+        setDoc(
+          doc(ownerDb, `users/${OWNER_UID}/challenges/${options.id}`),
+          challengeDoc,
+        ),
+      )
+      await assertSucceeds(
+        getDoc(doc(ownerDb, `users/${OWNER_UID}/challenges/${options.id}`)),
+      )
+    })
+
+    it('allows abandoning an active challenge', async () => {
+      const challenge = makeAppChallenge({ id: 'cAbandon1' })
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cAbandon1`)
+
+      await assertSucceeds(setDoc(ref, challengeToDocument(challenge)))
+
+      const abandoned = abandonChallenge(challenge, { now: UPDATED_NOW }).challenge
+      const abandonedDoc = challengeToDocument(abandoned)
+      expect(documentToChallenge(challenge.id, abandonedDoc).ok).toBe(true)
+
+      await assertSucceeds(setDoc(ref, abandonedDoc))
+    })
+
+    it('allows extending an active challenge once and twice in a row', async () => {
+      const challenge = makeAppChallenge({
+        id: 'cExtendChain',
+        overrides: { startDate: '2026-05-01', durationDays: 10 },
+      })
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cExtendChain`)
+
+      await assertSucceeds(setDoc(ref, challengeToDocument(challenge)))
+
+      const ext1 = extendChallenge(
+        challenge,
+        { newEndDate: '2026-05-20' },
+        { now: UPDATED_NOW, todayKey: '2026-05-02' },
+      ).challenge
+      const ext1Doc = challengeToDocument(ext1)
+      expect(documentToChallenge(challenge.id, ext1Doc).ok).toBe(true)
+      await assertSucceeds(setDoc(ref, ext1Doc))
+
+      const ext2 = extendChallenge(
+        ext1,
+        { newEndDate: '2026-05-30' },
+        { now: LATER_NOW, todayKey: '2026-05-03' },
+      ).challenge
+      const ext2Doc = challengeToDocument(ext2)
+      expect(documentToChallenge(challenge.id, ext2Doc).ok).toBe(true)
+      await assertSucceeds(setDoc(ref, ext2Doc))
+    })
+
+    it.each([
+      [
+        'missing key (title)',
+        () => {
+          const doc = makeValidChallengeDoc()
+          delete doc.title
+          return doc
+        },
+      ],
+      ['extra unknown key', () => makeValidChallengeDoc({ extraField: 'nope' })],
+      ['stored id field inside document', () => makeValidChallengeDoc({ id: 'cBadId' })],
+      ['wrong schemaVersion', () => makeValidChallengeDoc({ schemaVersion: 2 })],
+      ['empty title', () => makeValidChallengeDoc({ title: '' })],
+      ['title of 81 characters', () => makeValidChallengeDoc({ title: 'a'.repeat(81) })],
+      ['empty string description', () => makeValidChallengeDoc({ description: '' })],
+      [
+        'description of 301 characters',
+        () => makeValidChallengeDoc({ description: 'b'.repeat(301) }),
+      ],
+      ['bad startDate format', () => makeValidChallengeDoc({ startDate: '2026/05/01' })],
+      ['bad endDate format', () => makeValidChallengeDoc({ endDate: '2026-05-3' })],
+      [
+        'endDate before startDate',
+        () => makeValidChallengeDoc({ endDate: '2026-04-30' }),
+      ],
+      ['durationDays 0', () => makeValidChallengeDoc({ durationDays: 0 })],
+      [
+        'durationDays 366 on create',
+        () =>
+          makeValidChallengeDoc({
+            durationDays: 366,
+            endDate: addDaysToDateKey('2026-05-01', 365),
+          }),
+      ],
+      ['durationDays 731', () => makeValidChallengeDoc({ durationDays: 731 })],
+      ['bad status value', () => makeValidChallengeDoc({ status: 'completed' })],
+      ['status abandoned on create', () => makeValidChallengeDoc({ status: 'abandoned' })],
+      ['successRule wrong type', () => makeValidChallengeDoc({ successRule: { type: 'custom' } })],
+      [
+        'successRule minPercent missing percent',
+        () => makeValidChallengeDoc({ successRule: { type: 'minPercent' } }),
+      ],
+      [
+        'successRule minPercent percent 49',
+        () => makeValidChallengeDoc({ successRule: { type: 'minPercent', percent: 49 } }),
+      ],
+      [
+        'successRule minPercent percent 101',
+        () => makeValidChallengeDoc({ successRule: { type: 'minPercent', percent: 101 } }),
+      ],
+      [
+        'successRule minPercent non-integer percent',
+        () => makeValidChallengeDoc({ successRule: { type: 'minPercent', percent: 75.5 } }),
+      ],
+      [
+        'successRule allDays extra key',
+        () => makeValidChallengeDoc({ successRule: { type: 'allDays', percent: 80 } }),
+      ],
+      ['linkedHabitIds empty', () => makeValidChallengeDoc({ linkedHabitIds: [] })],
+      [
+        'linkedHabitIds 21 items',
+        () =>
+          makeValidChallengeDoc({
+            linkedHabitIds: Array.from({ length: 21 }, (_, i) => `h${i + 1}`),
+          }),
+      ],
+      [
+        'linkedHabitIds duplicates',
+        () => makeValidChallengeDoc({ linkedHabitIds: ['h1', 'h1'] }),
+      ],
+      [
+        'linkedHabitIds bad first id',
+        () => makeValidChallengeDoc({ linkedHabitIds: ['bad_1', 'h2'] }),
+      ],
+      [
+        'linkedHabitIds bad last id',
+        () => makeValidChallengeDoc({ linkedHabitIds: ['h1', 'bad_2'] }),
+      ],
+      [
+        'non-empty extensionHistory on create',
+        () =>
+          makeValidChallengeDoc({
+            extensionHistory: [
+              {
+                previousEndDate: '2026-05-30',
+                newEndDate: '2026-06-05',
+                extendedAt: CREATED_NOW,
+              },
+            ],
+          }),
+      ],
+      ['updatedAt != createdAt on create', () => makeValidChallengeDoc({ updatedAt: UPDATED_NOW })],
+      ['bad createdAt format', () => makeValidChallengeDoc({ createdAt: '2026-05-01' })],
+      ['bad updatedAt format', () => makeValidChallengeDoc({ createdAt: CREATED_NOW, updatedAt: '2026-05-01' })],
+    ])('denies challenge create with %s', async (_label, buildDoc) => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      await assertFails(
+        setDoc(doc(ownerDb, `users/${OWNER_UID}/challenges/cInvalidCreate`), buildDoc()),
+      )
+    })
+
+    it.each([
+      ['startDate', (base) => ({ ...base, startDate: '2026-05-02' })],
+      ['title', (base) => ({ ...base, title: 'Changed Title' })],
+      ['description', (base) => ({ ...base, description: 'Changed Desc' })],
+      ['successRule', (base) => ({ ...base, successRule: { type: 'minPercent', percent: 80 } })],
+      ['linkedHabitIds', (base) => ({ ...base, linkedHabitIds: ['habitFixture2'] })],
+      ['createdAt', (base) => ({ ...base, createdAt: '2026-04-30T08:00:00.000Z' })],
+      ['updatedAt moving backwards', (base) => ({ ...base, status: 'abandoned', updatedAt: '2026-04-30T08:00:00.000Z' })],
+    ])('denies updating immutable field or timestamp regression (%s)', async (_label, mutateDoc) => {
+      const challenge = makeAppChallenge({ id: 'cImm' })
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cImm`)
+      const baseDoc = challengeToDocument(challenge)
+
+      await assertSucceeds(setDoc(ref, baseDoc))
+      await assertFails(
+        setDoc(ref, {
+          updatedAt: UPDATED_NOW,
+          ...mutateDoc(baseDoc),
+        }),
+      )
+    })
+
+    it('denies extending or re-abandoning an already abandoned challenge, or flipping abandoned back to active', async () => {
+      const challenge = makeAppChallenge({
+        id: 'cAbandonedFrozen',
+        overrides: { startDate: '2026-05-01', durationDays: 10 },
+      })
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cAbandonedFrozen`)
+      await assertSucceeds(setDoc(ref, challengeToDocument(challenge)))
+
+      const abandoned = abandonChallenge(challenge, { now: UPDATED_NOW }).challenge
+      await assertSucceeds(setDoc(ref, challengeToDocument(abandoned)))
+
+      // Extend attempt on abandoned challenge
+      await assertFails(
+        updateDoc(ref, {
+          endDate: '2026-05-20',
+          durationDays: 20,
+          extensionHistory: [
+            {
+              previousEndDate: '2026-05-10',
+              newEndDate: '2026-05-20',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      )
+
+      // Abandon-again touch on abandoned challenge
+      await assertFails(updateDoc(ref, { updatedAt: LATER_NOW }))
+
+      // Flipping status from abandoned back to active
+      await assertFails(updateDoc(ref, { status: 'active', updatedAt: LATER_NOW }))
+    })
+
+    it.each([
+      [
+        'endDate changed without appending extensionHistory',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extensionHistory grown by 2 items at once',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-30',
+          durationDays: 30,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+            },
+            {
+              previousEndDate: '2026-05-25',
+              newEndDate: '2026-05-30',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extensionHistory shrunk',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extensionHistory prefix mutated',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            {
+              ...ext1Doc.extensionHistory[0],
+              extendedAt: LATER_NOW,
+            },
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'previousEndDate not matching old endDate',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-19',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'newEndDate not matching new endDate',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-26',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'durationDays not increased on extend',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 20,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extension item missing extendedAt key',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extension item with bad date format',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026/05/20',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extension item with newEndDate <= previousEndDate',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-20',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-20',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+    ])('denies malformed extend transition (%s)', async (_label, buildNextDoc) => {
+      const challenge = makeAppChallenge({
+        id: 'cBadExtend',
+        overrides: { startDate: '2026-05-01', durationDays: 10 },
+      })
+      const ext1 = extendChallenge(
+        challenge,
+        { newEndDate: '2026-05-20' },
+        { now: UPDATED_NOW, todayKey: '2026-05-02' },
+      ).challenge
+      const ext1Doc = challengeToDocument(ext1)
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cBadExtend`)
+      await assertSucceeds(setDoc(ref, challengeToDocument(challenge)))
+      await assertSucceeds(setDoc(ref, ext1Doc))
+
+      await assertFails(setDoc(ref, buildNextDoc(ext1Doc)))
+    })
+
+    it('denies growing extensionHistory past 50 items', async () => {
+      let current = makeAppChallenge({
+        id: 'c51Ext',
+        overrides: { startDate: '2026-05-01', durationDays: 10 },
+      })
+      for (let i = 1; i <= 50; i += 1) {
+        current = extendChallenge(
+          current,
+          { newEndDate: addDaysToDateKey('2026-05-10', i) },
+          { now: UPDATED_NOW, todayKey: '2026-05-02' },
+        ).challenge
+      }
+      const doc50 = challengeToDocument(current)
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/challenges/c51Ext`),
+          doc50,
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/c51Ext`)
+      const nextEnd = addDaysToDateKey('2026-05-10', 51)
+      await assertFails(
+        setDoc(ref, {
+          ...doc50,
+          endDate: nextEnd,
+          durationDays: current.durationDays + 1,
+          extensionHistory: [
+            ...doc50.extensionHistory,
+            {
+              previousEndDate: current.endDate,
+              newEndDate: nextEnd,
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      )
+    })
+
+    it('denies deleting a challenge for both owner and non-owner', async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/challenges/cDel1`),
+          makeValidChallengeDoc({}, { id: 'cDel1' }),
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore()
+
+      await assertFails(
+        deleteDoc(doc(ownerDb, `users/${OWNER_UID}/challenges/cDel1`)),
+      )
+      await assertFails(
+        deleteDoc(doc(otherDb, `users/${OWNER_UID}/challenges/cDel1`)),
       )
     })
   })

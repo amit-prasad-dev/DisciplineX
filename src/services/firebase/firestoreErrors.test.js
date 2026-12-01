@@ -49,6 +49,7 @@ describe('isAmbiguousFirestoreError', () => {
     'invalid-argument-local',
     'invalid-habit-document',
     'invalid-daily-log-document',
+    'invalid-challenge-document',
     'firestore/permission-denied',
   ])('treats %s as a definite rejection (not ambiguous)', (code) => {
     expect(isAmbiguousFirestoreError({ code })).toBe(false)

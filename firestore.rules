@@ -228,6 +228,98 @@ service cloud.firestore {
         && isIsoUtcTimestamp(data.updatedAt);
     }
 
+    function validChallengeExtension(entry) {
+      return entry is map
+        && entry.keys().hasOnly(['previousEndDate', 'newEndDate', 'extendedAt'])
+        && entry.keys().hasAll(['previousEndDate', 'newEndDate', 'extendedAt'])
+        && isDateKey(entry.previousEndDate)
+        && isDateKey(entry.newEndDate)
+        && entry.newEndDate > entry.previousEndDate
+        && isIsoUtcTimestamp(entry.extendedAt);
+    }
+
+    function validSuccessRule(rule) {
+      return rule is map
+        && (
+          (
+            rule.keys().hasOnly(['type'])
+            && rule.keys().hasAll(['type'])
+            && rule.type == 'allDays'
+          )
+          || (
+            rule.keys().hasOnly(['type', 'percent'])
+            && rule.keys().hasAll(['type', 'percent'])
+            && rule.type == 'minPercent'
+            && rule.percent is int
+            && rule.percent >= 50
+            && rule.percent <= 100
+          )
+        );
+    }
+
+    function validChallengeDocument(data) {
+      return data.keys().hasOnly([
+          'schemaVersion',
+          'title',
+          'description',
+          'startDate',
+          'durationDays',
+          'endDate',
+          'status',
+          'successRule',
+          'linkedHabitIds',
+          'extensionHistory',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion',
+          'title',
+          'description',
+          'startDate',
+          'durationDays',
+          'endDate',
+          'status',
+          'successRule',
+          'linkedHabitIds',
+          'extensionHistory',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.schemaVersion is int
+        && data.schemaVersion == 1
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && isOptionalString(data.description, 300)
+        && isDateKey(data.startDate)
+        && isDateKey(data.endDate)
+        && data.endDate >= data.startDate
+        && data.durationDays is int
+        && data.durationDays >= 1
+        && data.durationDays <= 730
+        && data.status in ['active', 'abandoned']
+        && validSuccessRule(data.successRule)
+        && data.linkedHabitIds is list
+        && data.linkedHabitIds.size() >= 1
+        && data.linkedHabitIds.size() <= 20
+        && data.linkedHabitIds.toSet().size() == data.linkedHabitIds.size()
+        && data.linkedHabitIds[0] is string
+        && data.linkedHabitIds[0].matches('^[A-Za-z0-9]{1,128}$')
+        && data.linkedHabitIds[data.linkedHabitIds.size() - 1] is string
+        && data.linkedHabitIds[data.linkedHabitIds.size() - 1].matches('^[A-Za-z0-9]{1,128}$')
+        && data.extensionHistory is list
+        && data.extensionHistory.size() <= 50
+        && (
+          data.extensionHistory.size() == 0
+          || validChallengeExtension(
+            data.extensionHistory[data.extensionHistory.size() - 1]
+          )
+        )
+        && isIsoUtcTimestamp(data.createdAt)
+        && isIsoUtcTimestamp(data.updatedAt);
+    }
+
     // Profile is restricted to users/{uid}/profile/main only; deletes stay denied.
     match /users/{uid}/profile/main {
       allow read: if isAuthorizedOwner(uid);
@@ -277,9 +369,54 @@ service cloud.firestore {
         && request.resource.data.nameSnapshot == resource.data.nameSnapshot;
     }
 
-    // Phase 7 will add schema validation for challenges; the app does not write here yet.
+    // Challenges are abandoned, never deleted; there is no allow delete rule.
+    // Known limits: middle items of linkedHabitIds and extensionHistory, endDate == startDate + durationDays - 1 arithmetic,
+    // linked habit existence/activeness, and start-date creation window stay app-side checks.
     match /users/{uid}/challenges/{challengeId} {
-      allow read, write: if isAuthorizedOwner(uid);
+      allow read: if isAuthorizedOwner(uid);
+      allow create: if isAuthorizedOwner(uid)
+        && validChallengeDocument(request.resource.data)
+        && request.resource.data.status == 'active'
+        && request.resource.data.extensionHistory.size() == 0
+        && request.resource.data.durationDays <= 365
+        && request.resource.data.createdAt == request.resource.data.updatedAt;
+      allow update: if isAuthorizedOwner(uid)
+        && validChallengeDocument(request.resource.data)
+        && resource.data.status == 'active'
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.startDate == resource.data.startDate
+        && request.resource.data.title == resource.data.title
+        && request.resource.data.description == resource.data.description
+        && request.resource.data.successRule == resource.data.successRule
+        && request.resource.data.linkedHabitIds == resource.data.linkedHabitIds
+        && request.resource.data.updatedAt >= resource.data.updatedAt
+        && (
+          (
+            request.resource.data.status == 'abandoned'
+            && request.resource.data.endDate == resource.data.endDate
+            && request.resource.data.durationDays == resource.data.durationDays
+            && request.resource.data.extensionHistory == resource.data.extensionHistory
+          )
+          || (
+            request.resource.data.status == 'active'
+            && request.resource.data.extensionHistory.size()
+              == resource.data.extensionHistory.size() + 1
+            && request.resource.data.endDate > resource.data.endDate
+            && request.resource.data.durationDays > resource.data.durationDays
+            && request.resource.data.extensionHistory[
+              request.resource.data.extensionHistory.size() - 1
+            ].previousEndDate == resource.data.endDate
+            && request.resource.data.extensionHistory[
+              request.resource.data.extensionHistory.size() - 1
+            ].newEndDate == request.resource.data.endDate
+            && (
+              resource.data.extensionHistory.size() == 0
+              || request.resource.data.extensionHistory[
+                0:resource.data.extensionHistory.size()
+              ] == resource.data.extensionHistory
+            )
+          )
+        );
     }
 
     // Default deny everything else (other profile doc ids, unlisted/nested subcollections,
