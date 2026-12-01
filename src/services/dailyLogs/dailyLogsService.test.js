@@ -7,9 +7,14 @@ import { dailyLogToDocument } from './dailyLogDocument.js'
 import { createDailyLogsService } from './dailyLogsService.js'
 
 const DATE = '2026-11-29'
-const NOW = '2026-11-29T09:00:00.000Z'
 
-function makeLog({ habitId, name = 'Run', value = null, completed = true }) {
+function makeLog({
+  habitId,
+  date = DATE,
+  name = 'Run',
+  value = null,
+  completed = true,
+}) {
   const isNumeric = value !== null
   const habitRes = createHabit(
     {
@@ -33,10 +38,10 @@ function makeLog({ habitId, name = 'Run', value = null, completed = true }) {
   const logRes = buildDomainLog(
     {
       habit: habitRes.habit,
-      dateKey: DATE,
+      dateKey: date,
       input: isNumeric ? { value } : { completed },
     },
-    { todayKey: DATE, now: NOW },
+    { todayKey: date, now: `${date}T09:00:00.000Z` },
   )
   expect(logRes.ok).toBe(true)
   return logRes.log
@@ -53,12 +58,6 @@ function createFakeFirestoreHarness(snapshotDocs = []) {
       db,
       path: segments.join('/'),
     })),
-    where: vi.fn((field, op, value) => ({ kind: 'where', field, op, value })),
-    query: vi.fn((target, ...constraints) => ({
-      kind: 'query',
-      target,
-      constraints,
-    })),
     getDocs: vi.fn(async () => ({ docs: snapshotDocs })),
     setDoc: vi.fn(async () => {}),
   }
@@ -68,16 +67,18 @@ function createFakeFirestoreHarness(snapshotDocs = []) {
 }
 
 describe('createDailyLogsService', () => {
-  it('loadDailyLogs queries users/{uid}/dailyLogs where date == dateKey, sorts valid logs by habitId, and isolates malformed docs', async () => {
-    const logB = makeLog({ habitId: 'habitB' })
-    const logA = makeLog({ habitId: 'habitA', value: 5 })
+  it('loadAllDailyLogs reads users/{uid}/dailyLogs once with no query/where, sorts by date then habitId, and isolates malformed docs', async () => {
+    const logB30 = makeLog({ habitId: 'habitB', date: '2026-11-30' })
+    const logA30 = makeLog({ habitId: 'habitA', date: '2026-11-30', value: 5 })
+    const logC29 = makeLog({ habitId: 'habitC', date: '2026-11-29' })
+    const logA29 = makeLog({ habitId: 'habitA', date: '2026-11-29' })
 
     const docs = [
-      { id: `${DATE}_habitB`, data: () => dailyLogToDocument(logB) },
+      { id: '2026-11-30_habitB', data: () => dailyLogToDocument(logB30) },
       {
         id: `${DATE}_wrongId`,
         data: () => ({
-          ...dailyLogToDocument(logA),
+          ...dailyLogToDocument(logA29),
           nameSnapshot: 'SECRET_BAD_NAME',
         }),
       },
@@ -88,11 +89,13 @@ describe('createDailyLogsService', () => {
           nameSnapshot: '   ',
         }),
       },
-      { id: `${DATE}_habitA`, data: () => dailyLogToDocument(logA) },
+      { id: '2026-11-29_habitC', data: () => dailyLogToDocument(logC29) },
+      { id: '2026-11-30_habitA', data: () => dailyLogToDocument(logA30) },
+      { id: '2026-11-29_habitA', data: () => dailyLogToDocument(logA29) },
     ]
 
     const { fakeDb, fns, service } = createFakeFirestoreHarness(docs)
-    const loaded = await service.loadDailyLogs('owner1', DATE)
+    const loaded = await service.loadAllDailyLogs('owner1')
 
     expect(fns.collection).toHaveBeenCalledWith(
       fakeDb,
@@ -100,12 +103,17 @@ describe('createDailyLogsService', () => {
       'owner1',
       'dailyLogs',
     )
-    expect(fns.where).toHaveBeenCalledWith('date', '==', DATE)
-    expect(fns.query).toHaveBeenCalledWith(
-      { db: fakeDb, path: 'users/owner1/dailyLogs' },
-      { kind: 'where', field: 'date', op: '==', value: DATE },
-    )
-    expect(loaded.logs.map((l) => l.habitId)).toEqual(['habitA', 'habitB'])
+    expect(fns.getDocs).toHaveBeenCalledTimes(1)
+    expect(fns.getDocs).toHaveBeenCalledWith({
+      db: fakeDb,
+      path: 'users/owner1/dailyLogs',
+    })
+    expect(loaded.logs.map((l) => `${l.date}_${l.habitId}`)).toEqual([
+      '2026-11-29_habitA',
+      '2026-11-29_habitC',
+      '2026-11-30_habitA',
+      '2026-11-30_habitB',
+    ])
     expect(loaded.invalid).toEqual([
       { id: `${DATE}_wrongId`, reason: 'id-mismatch' },
       { id: `${DATE}_habitBad`, reason: 'invalid-name-snapshot' },
@@ -155,10 +163,10 @@ describe('createDailyLogsService', () => {
     expect(fns.setDoc).not.toHaveBeenCalled()
   })
 
-  it('propagates Firestore errors from loadDailyLogs and saveDailyLog unchanged', async () => {
+  it('propagates Firestore errors from loadAllDailyLogs and saveDailyLog unchanged', async () => {
     const { fns, service } = createFakeFirestoreHarness()
     fns.getDocs.mockRejectedValueOnce({ code: 'unavailable' })
-    await expect(service.loadDailyLogs('owner1', DATE)).rejects.toEqual({
+    await expect(service.loadAllDailyLogs('owner1')).rejects.toEqual({
       code: 'unavailable',
     })
 
@@ -175,22 +183,10 @@ describe('createDailyLogsService', () => {
       const { service } = createFakeFirestoreHarness()
       const log = makeLog({ habitId: 'habit1' })
 
-      await expect(service.loadDailyLogs(badUid, DATE)).rejects.toMatchObject({
+      await expect(service.loadAllDailyLogs(badUid)).rejects.toMatchObject({
         code: 'invalid-argument-local',
       })
       await expect(service.saveDailyLog(badUid, log)).rejects.toMatchObject({
-        code: 'invalid-argument-local',
-      })
-    },
-  )
-
-  it.each(['2026-02-29', '2026/11/29', '', null])(
-    'rejects invalid dateKey (%s) in loadDailyLogs with code "invalid-argument-local"',
-    async (badDate) => {
-      const { service } = createFakeFirestoreHarness()
-      await expect(
-        service.loadDailyLogs('owner1', badDate),
-      ).rejects.toMatchObject({
         code: 'invalid-argument-local',
       })
     },
@@ -208,10 +204,10 @@ describe('createDailyLogsService', () => {
     })
   })
 
-  it('exposes no delete method and references no firebase, deleteDoc, updateDoc, or merge in service files', () => {
+  it('exposes no delete method and references no firebase, where, query, deleteDoc, updateDoc, or merge in service files', () => {
     const { service } = createFakeFirestoreHarness()
     expect(Object.keys(service).sort()).toEqual([
-      'loadDailyLogs',
+      'loadAllDailyLogs',
       'saveDailyLog',
     ])
 
@@ -228,7 +224,11 @@ describe('createDailyLogsService', () => {
     )
 
     expect(serviceSource).not.toMatch(/firebase/)
-    expect(serviceSource).not.toMatch(/deleteDoc|updateDoc|\bmerge\b/)
-    expect(instanceSource).not.toMatch(/deleteDoc|updateDoc|\bmerge\b/)
+    expect(serviceSource).not.toMatch(
+      /\bwhere\b|\bquery\b|deleteDoc|updateDoc|\bmerge\b/,
+    )
+    expect(instanceSource).not.toMatch(
+      /\bwhere\b|\bquery\b|deleteDoc|updateDoc|\bmerge\b/,
+    )
   })
 })

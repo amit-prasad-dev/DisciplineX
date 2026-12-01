@@ -4,7 +4,7 @@ import { getDailyLogsService } from '../services/dailyLogs/dailyLogsServiceInsta
 import { DailyLogsContext } from './dailyLogsContext.js'
 
 /**
- * Thin React provider binding the async per-date dailyLogs controller to context.
+ * Thin React provider binding the async shared-history dailyLogs controller to context.
  */
 export function DailyLogsProvider({ uid, children }) {
   const [controller] = useState(() =>
@@ -22,12 +22,11 @@ export function DailyLogsProvider({ uid, children }) {
 
   const value = useMemo(
     () => ({
-      dates: snapshot.dates,
+      history: snapshot.history,
       isSaving: snapshot.isSaving,
       status: snapshot.status,
       unconfirmedMessage: snapshot.unconfirmedMessage,
-      loadDate: controller.loadDate,
-      retryDate: controller.retryDate,
+      retry: controller.retry,
       saveLog: controller.saveLog,
     }),
     [snapshot, controller],

@@ -1,5 +1,4 @@
 import { buildDailyLogId } from '../../features/dailyTracking/dailyLogOperations.js'
-import { parseDateKey } from '../../utils/date.js'
 import { dailyLogToDocument, documentToDailyLog } from './dailyLogDocument.js'
 
 function createServiceError(code, message) {
@@ -22,18 +21,13 @@ function assertSafeUid(uid) {
   }
 }
 
-function assertValidDateKey(dateKey) {
-  try {
-    parseDateKey(dateKey)
-  } catch (error) {
-    throw createServiceError(
-      'invalid-argument-local',
-      error instanceof Error ? error.message : 'Invalid date key.',
-    )
+function compareLogsByDateThenHabitId(a, b) {
+  if (a.date < b.date) {
+    return -1
   }
-}
-
-function compareByHabitId(a, b) {
+  if (a.date > b.date) {
+    return 1
+  }
   if (a.habitId < b.habitId) {
     return -1
   }
@@ -55,25 +49,20 @@ export function createDailyLogsService({ db, fns }) {
     !fns ||
     typeof fns.collection !== 'function' ||
     typeof fns.doc !== 'function' ||
-    typeof fns.query !== 'function' ||
-    typeof fns.where !== 'function' ||
     typeof fns.getDocs !== 'function' ||
     typeof fns.setDoc !== 'function'
   ) {
     throw new Error(
-      'createDailyLogsService requires collection, doc, query, where, getDocs, and setDoc.',
+      'createDailyLogsService requires collection, doc, getDocs, and setDoc.',
     )
   }
 
-  async function loadDailyLogs(uid, dateKey) {
+  async function loadAllDailyLogs(uid) {
     assertSafeUid(uid)
-    assertValidDateKey(dateKey)
 
-    const logsQuery = fns.query(
+    const snapshot = await fns.getDocs(
       fns.collection(db, 'users', uid, 'dailyLogs'),
-      fns.where('date', '==', dateKey),
     )
-    const snapshot = await fns.getDocs(logsQuery)
 
     const logs = []
     const invalid = []
@@ -87,7 +76,7 @@ export function createDailyLogsService({ db, fns }) {
       }
     }
 
-    logs.sort(compareByHabitId)
+    logs.sort(compareLogsByDateThenHabitId)
     return { logs, invalid }
   }
 
@@ -118,7 +107,7 @@ export function createDailyLogsService({ db, fns }) {
   }
 
   return {
-    loadDailyLogs,
+    loadAllDailyLogs,
     saveDailyLog,
   }
 }

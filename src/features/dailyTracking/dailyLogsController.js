@@ -3,16 +3,16 @@ import {
   mapFirestoreError,
   SAVE_TIMEOUT_ERROR_CODE,
 } from '../../services/firebase/firestoreErrors.js'
-import { DEFAULT_TIME_ZONE, getLocalDateKey, parseDateKey } from '../../utils/date.js'
+import { DEFAULT_TIME_ZONE, getLocalDateKey } from '../../utils/date.js'
 import { saveDailyLog as applySaveDailyLog } from './dailyLogOperations.js'
 
-const EMPTY_DATES = Object.freeze({})
+const EMPTY_LOGS_BY_DATE = Object.freeze({})
 const EMPTY_LOGS_BY_HABIT = Object.freeze({})
 const EMPTY_LIST = Object.freeze([])
 
-const SYNTHETIC_LOADING_DATE_STATE = Object.freeze({
-  status: 'loading',
-  logsByHabitId: EMPTY_LOGS_BY_HABIT,
+const IDLE_HISTORY = Object.freeze({
+  status: 'idle',
+  logsByDate: EMPTY_LOGS_BY_DATE,
   invalid: EMPTY_LIST,
   loadError: null,
   slowLoad: false,
@@ -20,6 +20,7 @@ const SYNTHETIC_LOADING_DATE_STATE = Object.freeze({
 
 const UNCONFIRMED_SAVE_MESSAGE =
   "Couldn't confirm the last save. Reload the page to see what was saved."
+const STILL_LOADING_MESSAGE = 'Your data is still loading. Please wait a moment.'
 const NOT_READY_MESSAGE = 'Reload the page to continue.'
 const SAVE_IN_FLIGHT_MESSAGE =
   'Another save is in progress. Please wait a moment.'
@@ -62,10 +63,10 @@ function normalizeErrorCode(error) {
     : trimmed
 }
 
-function buildDateEntry(fields) {
+function buildHistory(fields) {
   return Object.freeze({
     status: fields.status,
-    logsByHabitId: fields.logsByHabitId,
+    logsByDate: fields.logsByDate,
     invalid: fields.invalid,
     loadError: fields.loadError,
     slowLoad: fields.slowLoad,
@@ -74,32 +75,80 @@ function buildDateEntry(fields) {
 
 function buildSnapshot(fields) {
   return Object.freeze({
-    dates: fields.dates,
+    history: fields.history,
     isSaving: fields.isSaving,
     status: fields.status,
     unconfirmedMessage: fields.unconfirmedMessage,
   })
 }
 
-/**
- * Select the cached state for dateKey, or a shared frozen loading placeholder
- * when that date has not been requested yet.
- */
-export function selectDateState(state, dateKey) {
-  if (
-    state &&
-    state.dates &&
-    typeof dateKey === 'string' &&
-    Object.hasOwn(state.dates, dateKey)
-  ) {
-    return state.dates[dateKey]
+function buildLogsByDateMap(logs) {
+  const grouped = {}
+  for (const log of logs) {
+    if (
+      !log ||
+      typeof log.date !== 'string' ||
+      typeof log.habitId !== 'string'
+    ) {
+      continue
+    }
+    if (!Object.hasOwn(grouped, log.date)) {
+      grouped[log.date] = {}
+    }
+    grouped[log.date][log.habitId] = log
   }
-  return SYNTHETIC_LOADING_DATE_STATE
+
+  const frozenDates = {}
+  for (const dateKey of Object.keys(grouped)) {
+    frozenDates[dateKey] = Object.freeze(grouped[dateKey])
+  }
+  return Object.freeze(frozenDates)
 }
 
 /**
- * Create a framework-free controller for loading and caching daily logs per dateKey
- * and persisting single-flight writes with immutable useSyncExternalStore snapshots.
+ * Select the full history state object from a dailyLogs controller snapshot.
+ */
+export function selectHistory(state) {
+  if (state && state.history && typeof state.history === 'object') {
+    return state.history
+  }
+  return IDLE_HISTORY
+}
+
+/**
+ * Select the cached `{ [habitId]: log }` map for `dateKey`, or a single shared
+ * frozen empty map when that date has no stored logs.
+ */
+export function selectDateLogs(state, dateKey) {
+  const history = selectHistory(state)
+  if (
+    history.logsByDate &&
+    typeof dateKey === 'string' &&
+    Object.hasOwn(history.logsByDate, dateKey)
+  ) {
+    return history.logsByDate[dateKey]
+  }
+  return EMPTY_LOGS_BY_HABIT
+}
+
+/**
+ * Derive the page-facing per-date view state from the shared session history
+ * without triggering network reads. Maps `'idle'` to `'loading'`.
+ */
+export function selectDateViewState(state, dateKey) {
+  const history = selectHistory(state)
+  return {
+    status: history.status === 'idle' ? 'loading' : history.status,
+    logsByHabitId: selectDateLogs(state, dateKey),
+    invalid: history.invalid,
+    loadError: history.loadError,
+    slowLoad: history.slowLoad,
+  }
+}
+
+/**
+ * Create a framework-free controller that loads the entire `dailyLogs` collection
+ * once per session into one shared cache and persists single-flight updates.
  */
 export function createDailyLogsController({
   uid,
@@ -114,32 +163,31 @@ export function createDailyLogsController({
 
   if (
     !service ||
-    typeof service.loadDailyLogs !== 'function' ||
+    typeof service.loadAllDailyLogs !== 'function' ||
     typeof service.saveDailyLog !== 'function'
   ) {
     throw new Error(
-      'createDailyLogsController requires a service with loadDailyLogs and saveDailyLog.',
+      'createDailyLogsController requires a service with loadAllDailyLogs and saveDailyLog.',
     )
   }
 
   let state = buildSnapshot({
-    dates: EMPTY_DATES,
+    history: IDLE_HISTORY,
     isSaving: false,
     status: 'active',
     unconfirmedMessage: null,
   })
 
   const listeners = new Set()
-  const queuedDates = new Set()
-  const perDateLoadGenerations = new Map()
-  const slowLoadTimersByDate = new Map()
   const pendingStopHandlers = new Set()
 
   let active = false
   let disposed = false
   let sessionId = 0
+  let historyGeneration = 0
   let saveGeneration = 0
   let inFlightSave = false
+  let slowLoadTimerId = null
   let activeSaveTimerId = null
 
   function notify() {
@@ -150,7 +198,7 @@ export function createDailyLogsController({
 
   function updateState(patch) {
     const nextFields = {
-      dates: 'dates' in patch ? patch.dates : state.dates,
+      history: 'history' in patch ? patch.history : state.history,
       isSaving: 'isSaving' in patch ? patch.isSaving : state.isSaving,
       status: 'status' in patch ? patch.status : state.status,
       unconfirmedMessage:
@@ -160,7 +208,7 @@ export function createDailyLogsController({
     }
 
     const unchanged =
-      nextFields.dates === state.dates &&
+      nextFields.history === state.history &&
       nextFields.isSaving === state.isSaving &&
       nextFields.status === state.status &&
       nextFields.unconfirmedMessage === state.unconfirmedMessage
@@ -173,29 +221,11 @@ export function createDailyLogsController({
     notify()
   }
 
-  function updateDateEntry(dateKey, entry, topLevelPatch = {}) {
-    const nextDates = Object.freeze({
-      ...state.dates,
-      [dateKey]: entry,
-    })
-    updateState({ ...topLevelPatch, dates: nextDates })
-  }
-
-  function clearSlowLoadTimerForDate(dateKey) {
-    const existingTimerId = slowLoadTimersByDate.get(dateKey)
-    if (existingTimerId !== undefined && existingTimerId !== null) {
-      timers.clearTimeout(existingTimerId)
-      slowLoadTimersByDate.delete(dateKey)
+  function clearSlowLoadTimer() {
+    if (slowLoadTimerId !== null) {
+      timers.clearTimeout(slowLoadTimerId)
+      slowLoadTimerId = null
     }
-  }
-
-  function clearAllSlowLoadTimers() {
-    for (const timerId of slowLoadTimersByDate.values()) {
-      if (timerId !== undefined && timerId !== null) {
-        timers.clearTimeout(timerId)
-      }
-    }
-    slowLoadTimersByDate.clear()
   }
 
   function clearSaveTimer() {
@@ -205,67 +235,58 @@ export function createDailyLogsController({
     }
   }
 
-  function isCurrentDateLoad(dateKey, targetSession, targetGeneration) {
+  function isCurrentHistoryLoad(targetSession, targetGeneration) {
     return (
       !disposed &&
       active &&
       targetSession === sessionId &&
-      perDateLoadGenerations.get(dateKey) === targetGeneration
+      targetGeneration === historyGeneration
     )
   }
 
-  async function beginLoadDate(dateKey, extraTopPatch = {}) {
-    const nextGen = (perDateLoadGenerations.get(dateKey) ?? 0) + 1
-    perDateLoadGenerations.set(dateKey, nextGen)
+  async function beginLoadHistory(extraTopPatch = {}) {
+    historyGeneration += 1
+    const currentGen = historyGeneration
     const currentSession = sessionId
 
-    clearSlowLoadTimerForDate(dateKey)
+    clearSlowLoadTimer()
 
-    updateDateEntry(
-      dateKey,
-      buildDateEntry({
+    // Preserve previous logsByDate & invalid during reloads so there is no empty flash.
+    updateState({
+      ...extraTopPatch,
+      history: buildHistory({
         status: 'loading',
-        logsByHabitId: EMPTY_LOGS_BY_HABIT,
-        invalid: EMPTY_LIST,
+        logsByDate: state.history.logsByDate,
+        invalid: state.history.invalid,
         loadError: null,
         slowLoad: false,
       }),
-      extraTopPatch,
-    )
+    })
 
-    const timerId = timers.setTimeout(() => {
-      slowLoadTimersByDate.delete(dateKey)
-      if (!isCurrentDateLoad(dateKey, currentSession, nextGen)) {
+    slowLoadTimerId = timers.setTimeout(() => {
+      slowLoadTimerId = null
+      if (!isCurrentHistoryLoad(currentSession, currentGen)) {
         return
       }
-      const existing = state.dates[dateKey]
-      if (existing && existing.status === 'loading' && !existing.slowLoad) {
-        updateDateEntry(
-          dateKey,
-          buildDateEntry({
-            ...existing,
+      if (state.history.status === 'loading' && !state.history.slowLoad) {
+        updateState({
+          history: buildHistory({
+            ...state.history,
             slowLoad: true,
           }),
-        )
+        })
       }
     }, slowLoadMs)
-    slowLoadTimersByDate.set(dateKey, timerId)
 
     try {
-      const result = await service.loadDailyLogs(uid, dateKey)
-      if (!isCurrentDateLoad(dateKey, currentSession, nextGen)) {
+      const result = await service.loadAllDailyLogs(uid)
+      if (!isCurrentHistoryLoad(currentSession, currentGen)) {
         return
       }
-      clearSlowLoadTimerForDate(dateKey)
+      clearSlowLoadTimer()
 
       const logsArray = Array.isArray(result?.logs) ? result.logs : []
-      const logsByHabitIdMap = {}
-      for (const log of logsArray) {
-        if (log && typeof log.habitId === 'string') {
-          logsByHabitIdMap[log.habitId] = log
-        }
-      }
-
+      const logsByDate = buildLogsByDateMap(logsArray)
       const invalid = Array.isArray(result?.invalid)
         ? Object.freeze(
             result.invalid.map((item) =>
@@ -274,67 +295,31 @@ export function createDailyLogsController({
           )
         : EMPTY_LIST
 
-      updateDateEntry(
-        dateKey,
-        buildDateEntry({
+      updateState({
+        history: buildHistory({
           status: 'ready',
-          logsByHabitId: Object.freeze(logsByHabitIdMap),
+          logsByDate,
           invalid,
           loadError: null,
           slowLoad: false,
         }),
-      )
+      })
     } catch (error) {
-      if (!isCurrentDateLoad(dateKey, currentSession, nextGen)) {
+      if (!isCurrentHistoryLoad(currentSession, currentGen)) {
         return
       }
-      clearSlowLoadTimerForDate(dateKey)
+      clearSlowLoadTimer()
 
-      updateDateEntry(
-        dateKey,
-        buildDateEntry({
+      updateState({
+        history: buildHistory({
           status: 'loadError',
-          logsByHabitId: EMPTY_LOGS_BY_HABIT,
-          invalid: EMPTY_LIST,
+          logsByDate: state.history.logsByDate,
+          invalid: state.history.invalid,
           loadError: mapFirestoreError(error, { action: 'load' }).message,
           slowLoad: false,
         }),
-      )
+      })
     }
-  }
-
-  function loadDate(dateKey) {
-    parseDateKey(dateKey)
-
-    if (!active) {
-      queuedDates.add(dateKey)
-      return
-    }
-
-    const existing = state.dates[dateKey]
-    if (
-      existing &&
-      (existing.status === 'loading' || existing.status === 'ready')
-    ) {
-      return
-    }
-
-    beginLoadDate(dateKey)
-  }
-
-  function retryDate(dateKey) {
-    parseDateKey(dateKey)
-
-    if (disposed || !active) {
-      return
-    }
-
-    const existing = state.dates[dateKey]
-    if (!existing || existing.status !== 'loadError') {
-      return
-    }
-
-    beginLoadDate(dateKey)
   }
 
   function start() {
@@ -347,38 +332,43 @@ export function createDailyLogsController({
     sessionId += 1
     inFlightSave = false
 
-    const pendingDates = [...queuedDates]
-    queuedDates.clear()
-
     if (state.status !== 'active' || state.unconfirmedMessage !== null) {
       updateState({ status: 'active', unconfirmedMessage: null })
     }
 
-    for (const dateKey of pendingDates) {
-      const existing = state.dates[dateKey]
-      if (
-        !existing ||
-        (existing.status !== 'loading' && existing.status !== 'ready')
-      ) {
-        beginLoadDate(dateKey)
-      }
+    if (
+      state.history.status !== 'loading' &&
+      state.history.status !== 'ready'
+    ) {
+      beginLoadHistory()
     }
+  }
+
+  function retry() {
+    if (disposed || !active) {
+      return
+    }
+
+    if (state.history.status !== 'loadError') {
+      return
+    }
+
+    beginLoadHistory()
   }
 
   function stop() {
     disposed = true
     active = false
     sessionId += 1
+    historyGeneration += 1
     saveGeneration += 1
     inFlightSave = false
 
-    queuedDates.clear()
-    perDateLoadGenerations.clear()
-    clearAllSlowLoadTimers()
+    clearSlowLoadTimer()
     clearSaveTimer()
 
     updateState({
-      dates: EMPTY_DATES,
+      history: IDLE_HISTORY,
       isSaving: false,
       status: 'active',
       unconfirmedMessage: null,
@@ -402,12 +392,11 @@ export function createDailyLogsController({
       }
     }
 
-    const dateEntry =
-      typeof dateKey === 'string' && Object.hasOwn(state.dates, dateKey)
-        ? state.dates[dateKey]
-        : null
+    if (state.history.status === 'idle' || state.history.status === 'loading') {
+      return { ok: false, errors: { form: STILL_LOADING_MESSAGE } }
+    }
 
-    if (!dateEntry || dateEntry.status !== 'ready') {
+    if (state.history.status !== 'ready') {
       return { ok: false, errors: { form: NOT_READY_MESSAGE } }
     }
 
@@ -415,9 +404,12 @@ export function createDailyLogsController({
       return { ok: false, errors: { form: SAVE_IN_FLIGHT_MESSAGE } }
     }
 
+    const existingDateLogs = selectDateLogs(state, dateKey)
     const existingLog =
-      habit && typeof habit.id === 'string' && Object.hasOwn(dateEntry.logsByHabitId, habit.id)
-        ? dateEntry.logsByHabitId[habit.id]
+      habit &&
+      typeof habit.id === 'string' &&
+      Object.hasOwn(existingDateLogs, habit.id)
+        ? existingDateLogs[habit.id]
         : null
 
     let domainResult
@@ -496,23 +488,23 @@ export function createDailyLogsController({
     inFlightSave = false
 
     if (outcome.kind === 'ok') {
-      const latestEntry = state.dates[dateKey]
-      const nextLogsMap = Object.freeze({
-        ...(latestEntry?.logsByHabitId ?? EMPTY_LOGS_BY_HABIT),
+      const latestDateLogs = selectDateLogs(state, dateKey)
+      const nextDateLogs = Object.freeze({
+        ...latestDateLogs,
         [domainResult.log.habitId]: domainResult.log,
       })
+      const nextLogsByDate = Object.freeze({
+        ...state.history.logsByDate,
+        [dateKey]: nextDateLogs,
+      })
 
-      updateDateEntry(
-        dateKey,
-        buildDateEntry({
-          status: latestEntry?.status ?? 'ready',
-          logsByHabitId: nextLogsMap,
-          invalid: latestEntry?.invalid ?? EMPTY_LIST,
-          loadError: latestEntry?.loadError ?? null,
-          slowLoad: latestEntry?.slowLoad ?? false,
+      updateState({
+        history: buildHistory({
+          ...state.history,
+          logsByDate: nextLogsByDate,
         }),
-        { isSaving: false },
-      )
+        isSaving: false,
+      })
 
       return { ok: true, log: domainResult.log, changed: true }
     }
@@ -530,7 +522,7 @@ export function createDailyLogsController({
     }
 
     if (normalizeErrorCode(outcome.error) === 'permission-denied') {
-      beginLoadDate(dateKey, { isSaving: false })
+      beginLoadHistory({ isSaving: false })
       return {
         ok: false,
         errors: { form: PERMISSION_DENIED_CONFLICT_MESSAGE },
@@ -562,8 +554,7 @@ export function createDailyLogsController({
     stop,
     getState,
     subscribe,
-    loadDate,
-    retryDate,
+    retry,
     saveLog,
   }
 }
