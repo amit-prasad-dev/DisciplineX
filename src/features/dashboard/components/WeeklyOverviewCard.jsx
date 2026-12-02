@@ -1,5 +1,5 @@
 import { CalendarDays } from 'lucide-react'
-import { AGGREGATE_STYLE_MAP } from '../../stats/dayAggregateStyles.js'
+import { AGGREGATE_STYLE_MAP } from '../../shared/dayAggregateStyles.js'
 import { getWeekDayDisplay } from '../dashboardCardsView.js'
 
 /**

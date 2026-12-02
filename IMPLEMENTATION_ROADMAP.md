@@ -80,6 +80,8 @@ Build and verify one phase at a time. Do not ask an AI coding agent to implement
 
 **Exit criteria:** `dailyLogs` loads once per session (~1,800 reads/session at 5 habits/day within Spark limits); `archivePeriods` and `challenges` rules are tested and deployed before app writes; all streak, completion-rate, `archivePeriods`, calendar, and challenge rules and edge cases in `BUSINESS_RULES.md` pass; Calendar is view-only; Challenges support creation, derived states without early outcomes, extension up to 730 days, and abandon-only; Dashboard displays real read-only `Streaks`, `Weekly overview`, and `Active challenge` cards alongside one shared logs-error Retry banner.
 
+**Phase 7 close-out status:** Automated verification (`npm run lint`, `npm test`, `npm run check:rules`, `npm run test:rules`, `npm run build` + `dist/` no-gRPC check) has been completed on the Phase 7 codebase, while confirming the Console Rules tab matches the local `firestore.rules` (last deployed at Steps 7.1 and 7.5; no rules change since), Section 5 manual UI/network browser checks in [TESTING_STRATEGY.md](TESTING_STRATEGY.md), and two open product-rule questions recorded in [CHANGELOG.md](CHANGELOG.md) remain pending before Phase 7 can be considered verified in production.
+
 ## Phase 8 — Analytics
 - Add weekly/monthly summaries and charts.
 - Calculate from source records.

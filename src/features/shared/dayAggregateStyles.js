@@ -9,7 +9,7 @@ import {
 import {
   DAY_AGGREGATE_LABELS,
   DAY_AGGREGATE_STATES,
-} from './dayAggregate.js'
+} from '../stats/dayAggregate.js'
 
 /**
  * Shared Lucide icon, label, and semantic styling tokens for the six day

@@ -47,7 +47,7 @@ DisciplineX is a personal productivity and habit-tracking web application. The f
 
 ## Getting started
 
-Phases 1–6 are implemented: the React/Vite foundation, Google authentication, Cloud Firestore persistence for the owner's profile (`users/{uid}/profile/main`), habits (`users/{uid}/habits/{habitId}`), and daily logs (`users/{uid}/dailyLogs/{date}_{habitId}`) with schema-validating and delete-denying Security Rules, the Daily Tracker page at `/daily-tracker`, read-only `"Today's progress"` and scheduled-habit states on Dashboard, and a read-only profile time zone display in Settings. Calendar history, streaks/completion rates, challenges, and analytics remain scheduled for Phases 7–9.
+Phases 1–7 are implemented: the React/Vite foundation, Google authentication, Cloud Firestore persistence for the owner's profile (`users/{uid}/profile/main`), habits (`users/{uid}/habits/{habitId}` including `archivePeriods`), daily logs (`users/{uid}/dailyLogs/{date}_{habitId}` loaded once per session into a shared cache), and challenges (`users/{uid}/challenges/{challengeId}`) with schema-validating and delete-denying Security Rules, the Daily Tracker page at `/daily-tracker`, the view-only Calendar page at `/calendar`, the Challenges pages at `/challenges` and `/challenges/new`, real read-only Dashboard cards (`Today's progress`, `Scheduled today`, `Streaks`, `Weekly overview`, and `Active challenge`), and a read-only profile time zone display in Settings. Confirming the Console Rules tab matches the local `firestore.rules` (last deployed at Steps 7.1 and 7.5; no rules change since) and manual browser verification remain pending for Phase 7; analytics charts/trends and future modules remain scheduled for Phases 8–9.
 
 ```bash
 npm install

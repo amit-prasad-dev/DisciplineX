@@ -2276,6 +2276,7 @@ describe('firestore.rules', () => {
       ['bad status value', () => makeValidChallengeDoc({ status: 'completed' })],
       ['status abandoned on create', () => makeValidChallengeDoc({ status: 'abandoned' })],
       ['successRule wrong type', () => makeValidChallengeDoc({ successRule: { type: 'custom' } })],
+      ['successRule non-map type', () => makeValidChallengeDoc({ successRule: 'allDays' })],
       [
         'successRule minPercent missing percent',
         () => makeValidChallengeDoc({ successRule: { type: 'minPercent' } }),
@@ -2296,6 +2297,7 @@ describe('firestore.rules', () => {
         'successRule allDays extra key',
         () => makeValidChallengeDoc({ successRule: { type: 'allDays', percent: 80 } }),
       ],
+      ['linkedHabitIds wrong type (non-list)', () => makeValidChallengeDoc({ linkedHabitIds: 'h1' })],
       ['linkedHabitIds empty', () => makeValidChallengeDoc({ linkedHabitIds: [] })],
       [
         'linkedHabitIds 21 items',
@@ -2315,6 +2317,10 @@ describe('firestore.rules', () => {
       [
         'linkedHabitIds bad last id',
         () => makeValidChallengeDoc({ linkedHabitIds: ['h1', 'bad_2'] }),
+      ],
+      [
+        'extensionHistory wrong type (non-list)',
+        () => makeValidChallengeDoc({ extensionHistory: 'none' }),
       ],
       [
         'non-empty extensionHistory on create',
@@ -2527,6 +2533,41 @@ describe('firestore.rules', () => {
         }),
       ],
       [
+        'extension item with extra key',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+              extendedAt: LATER_NOW,
+              extra: true,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
+        'extension item with invalid extendedAt format',
+        (ext1Doc) => ({
+          ...ext1Doc,
+          endDate: '2026-05-25',
+          durationDays: 25,
+          extensionHistory: [
+            ...ext1Doc.extensionHistory,
+            {
+              previousEndDate: '2026-05-20',
+              newEndDate: '2026-05-25',
+              extendedAt: '2026-05-20',
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      ],
+      [
         'extension item with bad date format',
         (ext1Doc) => ({
           ...ext1Doc,
@@ -2578,6 +2619,61 @@ describe('firestore.rules', () => {
       await assertSucceeds(setDoc(ref, ext1Doc))
 
       await assertFails(setDoc(ref, buildNextDoc(ext1Doc)))
+    })
+
+    it('denies mutating a middle item of extensionHistory on update', async () => {
+      const challenge = makeAppChallenge({
+        id: 'cMidMutate',
+        overrides: { startDate: '2026-05-01', durationDays: 10 },
+      })
+      const ext1 = extendChallenge(
+        challenge,
+        { newEndDate: '2026-05-15' },
+        { now: CREATED_NOW, todayKey: '2026-05-02' },
+      ).challenge
+      const ext2 = extendChallenge(
+        ext1,
+        { newEndDate: '2026-05-20' },
+        { now: UPDATED_NOW, todayKey: '2026-05-02' },
+      ).challenge
+      const ext3 = extendChallenge(
+        ext2,
+        { newEndDate: '2026-05-25' },
+        { now: UPDATED_NOW, todayKey: '2026-05-02' },
+      ).challenge
+      const ext3Doc = challengeToDocument(ext3)
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), `users/${OWNER_UID}/challenges/cMidMutate`),
+          ext3Doc,
+        )
+      })
+
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore()
+      const ref = doc(ownerDb, `users/${OWNER_UID}/challenges/cMidMutate`)
+
+      await assertFails(
+        setDoc(ref, {
+          ...ext3Doc,
+          endDate: '2026-05-30',
+          durationDays: 30,
+          extensionHistory: [
+            ext3Doc.extensionHistory[0],
+            {
+              ...ext3Doc.extensionHistory[1],
+              extendedAt: LATER_NOW,
+            },
+            ext3Doc.extensionHistory[2],
+            {
+              previousEndDate: '2026-05-25',
+              newEndDate: '2026-05-30',
+              extendedAt: LATER_NOW,
+            },
+          ],
+          updatedAt: LATER_NOW,
+        }),
+      )
     })
 
     it('denies growing extensionHistory past 50 items', async () => {

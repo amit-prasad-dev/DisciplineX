@@ -2,7 +2,7 @@ import {
   DAY_AGGREGATE_LABELS,
   DAY_AGGREGATE_STATES,
 } from '../../stats/dayAggregate.js'
-import { AGGREGATE_STYLE_MAP } from '../../stats/dayAggregateStyles.js'
+import { AGGREGATE_STYLE_MAP } from '../../shared/dayAggregateStyles.js'
 
 const LEGEND_ORDER = [
   DAY_AGGREGATE_STATES.ALL_COMPLETED,

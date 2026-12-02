@@ -36,7 +36,7 @@ Do not treat frontend route protection as database security. Firestore Security 
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
-In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measured `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore); in Phase 6, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `983.34 kB` (`gzip: 290.37 kB`).
+In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measured `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore); in Phase 6, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `983.34 kB` (`gzip: 290.37 kB`). In Phase 7, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `1,064.10 kB` (`gzip: 307.03 kB`; Vite emits its `> 500 kB` chunk-size warning, with route-level code splitting recommended as a future optimization).
 
 ## 3. Suggested source structure
 
@@ -63,12 +63,16 @@ src/
       SignInPage.jsx
     dashboard/
       DashboardPage.jsx
+      dashboardCardsView.js            # Phase 7
       scheduledHabits.js
       todayProgress.js
       components/
-        DashboardPlaceholderCard.jsx
+        ActiveChallengeCard.jsx        # Phase 7
+        DashboardPlaceholderCard.jsx   # Phase 5–6 leftover
         ScheduledTodayCard.jsx
+        StreaksCard.jsx                # Phase 7
         TodaysProgressCard.jsx
+        WeeklyOverviewCard.jsx         # Phase 7
     habits/
       EditHabitPage.jsx
       HabitsPage.jsx
@@ -98,12 +102,31 @@ src/
       components/
         DailyHabitRow.jsx              # Phase 6
         DateSelector.jsx               # Phase 6
-    stats/                             # Phase 7 (pure streak & completion-rate calculations)
+    shared/
+      dayAggregateStyles.js            # Phase 7 shared day-aggregate style/icon map
+    stats/                             # Phase 7 (pure streak, day aggregate & weekly overview calculations)
+      dayAggregate.js
+      habitStats.js
+      weekOverview.js
     calendar/
       CalendarPage.jsx                 # Phase 7
+      calendarModel.js                 # Phase 7
+      calendarView.js                  # Phase 7
+      components/
+        CalendarDayDetailPanel.jsx     # Phase 7
+        CalendarGrid.jsx               # Phase 7
+        CalendarLegend.jsx             # Phase 7
+        CalendarMonthNav.jsx           # Phase 7
     challenges/
       ChallengesPage.jsx               # Phase 7
+      NewChallengePage.jsx             # Phase 7
+      challengeConstants.js            # Phase 7
+      challengeOperations.js           # Phase 7
+      challengeView.js                 # Phase 7
       challengesController.js          # Phase 7
+      components/
+        ChallengeCard.jsx              # Phase 7
+        ChallengeForm.jsx              # Phase 7
     analytics/
     settings/
       SettingsPage.jsx
@@ -162,7 +185,7 @@ tests/
 
 The structure may be adjusted as the project grows. Avoid creating empty folders for features that are not yet being built.
 
-Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/habits` (My Habits), `/habits/new` (New habit), `/habits/:habitId/edit` (Edit habit), `/daily-tracker`, `/calendar`, `/challenges`, `/analytics`, `/settings`, and `*` (Not found).
+Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/habits` (My Habits), `/habits/new` (New habit), `/habits/:habitId/edit` (Edit habit), `/daily-tracker`, `/calendar`, `/challenges`, `/challenges/new`, `/analytics`, `/settings`, and `*` (Not found).
 
 ## 4. Separation of responsibilities
 
@@ -189,7 +212,7 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 
 - `DailyLogsProvider` mounts inside `ownerSignedIn` and binds a framework-free `dailyLogsController` via `useSyncExternalStore`.
 - The entire `users/{uid}/dailyLogs` collection is loaded **once per session** via a single `getDocs` query (no `onSnapshot` listeners and no per-date queries) into one shared in-memory cache (`logsByDate` / date-keyed lookup). Daily Tracker, Dashboard, Calendar, pure `stats`, and challenges all read from this shared cache without extra Firestore reads.
-- History loading shows `LoadingState` with the unchanged `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs, surfacing document IDs only. On Dashboard while history is `loading` or `loadError`, `Scheduled today` still lists habit names without state badges, the four log-dependent cards (`Today's progress`, `Streaks`, `Weekly overview`, `Active challenge`) show `"Loading…"` or `"—"`, and **one shared Dashboard banner offers `Retry`** (not one Retry per card).
+- History loading shows `LoadingState` with the unchanged `10s` slow-load note (`"Still loading… check your connection."`) and `Retry` on failure without auto-cancelling. Malformed `dailyLogs` documents are isolated without overwriting them or failing valid logs, surfacing document IDs only. On Dashboard while history is `loading` or `loadError`, `Scheduled today` still lists habit names without state badges, the four log-dependent cards (`Today's progress`, `Streaks`, `Weekly overview`, `Active challenge`) show `"Loading…"` or `"—"`, and **one shared Dashboard banner offers `Retry`** (not one Retry per card). Dashboard `Streaks` and `Weekly overview` evaluate `active` habits only, while Calendar and Challenges include `archived` habits for their eligible `archivePeriods` dates.
 - Writes (`saveDailyLog`) validate synchronously through pure domain rules (`startDate <= date <= todayKey`, `<= endDate`, active habit scheduled and not inside an `archivePeriods` `[from, to)` gap on `date`, `value` in `0..100000` rounded to `2` decimals), return `{ ok: true, log, changed: false }` without writing when the log is unchanged, otherwise compute `now` as the larger of the current time and the existing log's `updatedAt`, build the full payload (`schemaVersion: 1`, `{date}_{habitId}`, fixed `nameSnapshot` on create, refreshed target snapshots from the effective version on `date`), and write atomically with `setDoc` (no transactions, no `merge`, no `deleteDoc`). Successful writes update the shared in-memory history cache directly (last-write-wins across tabs).
 - Saves reuse the Phase 5 controller pattern: single-flight save lock, `15s` save timeout -> `unconfirmed` (`"Couldn't confirm the last save. Reload the page to see what was saved."`) with `"Reload page"` alert, definite failures keeping the store `ready`, `permission-denied` on log writes showing `"Couldn't save your change. If this page is open in another tab, reload and try again."` while reloading the shared history cache, and late responses ignored after sign-out or unmount.
 

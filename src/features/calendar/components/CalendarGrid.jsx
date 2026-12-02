@@ -1,5 +1,5 @@
 import { DAY_AGGREGATE_LABELS } from '../../stats/dayAggregate.js'
-import { AGGREGATE_STYLE_MAP } from '../../stats/dayAggregateStyles.js'
+import { AGGREGATE_STYLE_MAP } from '../../shared/dayAggregateStyles.js'
 import { WEEKDAY_HEADERS, formatMonthLabel } from '../calendarModel.js'
 import { getDayCellLabel } from '../calendarView.js'
 
