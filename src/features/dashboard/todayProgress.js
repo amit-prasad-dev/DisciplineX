@@ -48,7 +48,7 @@ export function formatTodayProgress({ summary, logsStatus } = {}) {
       isPlaceholderDash: true,
       showInProgressNote: false,
       inProgressNote: null,
-      showRetry: true,
+      showRetry: false,
     }
   }
 

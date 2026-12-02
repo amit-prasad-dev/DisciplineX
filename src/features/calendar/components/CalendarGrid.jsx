@@ -1,7 +1,7 @@
 import { DAY_AGGREGATE_LABELS } from '../../stats/dayAggregate.js'
+import { AGGREGATE_STYLE_MAP } from '../../stats/dayAggregateStyles.js'
 import { WEEKDAY_HEADERS, formatMonthLabel } from '../calendarModel.js'
 import { getDayCellLabel } from '../calendarView.js'
-import { AGGREGATE_STYLE_MAP } from './calendarStateStyles.js'
 
 /**
  * Monday-first semantic month grid table with shrink-friendly columns and

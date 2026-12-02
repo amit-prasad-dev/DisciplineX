@@ -1,8 +1,8 @@
 import { CalendarClock, CheckCircle2, Circle, MinusCircle } from 'lucide-react'
 import { Link } from 'react-router'
 import { DAILY_STATES } from '../../dailyTracking/dailyConstants.js'
+import { AGGREGATE_STYLE_MAP } from '../../stats/dayAggregateStyles.js'
 import { formatDayHeading, getDayDetail } from '../calendarView.js'
-import { AGGREGATE_STYLE_MAP } from './calendarStateStyles.js'
 
 const DETAIL_STATE_BADGE_MAP = {
   [DAILY_STATES.COMPLETED]: {

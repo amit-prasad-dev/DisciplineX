@@ -15,7 +15,7 @@ describe('formatTodayProgress', () => {
     })
   })
 
-  it('returns loadError state model with placeholder dash and retry', () => {
+  it('returns loadError state model with placeholder dash and no per-card retry', () => {
     expect(
       formatTodayProgress({ summary: { scheduledCount: 2, completedCount: 1 }, logsStatus: 'loadError' }),
     ).toEqual({
@@ -24,7 +24,7 @@ describe('formatTodayProgress', () => {
       isPlaceholderDash: true,
       showInProgressNote: false,
       inProgressNote: null,
-      showRetry: true,
+      showRetry: false,
     })
   })
 
