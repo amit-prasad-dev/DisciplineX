@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import LoadingState from '../components/common/LoadingState.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
+import { ChallengesProvider } from '../context/ChallengesContext.jsx'
 import { DailyLogsProvider } from '../context/DailyLogsContext.jsx'
 import { HabitsProvider } from '../context/HabitsContext.jsx'
 import { ProfileProvider } from '../context/ProfileContext.jsx'
@@ -14,6 +15,7 @@ import NoAccessPage from '../features/auth/NoAccessPage.jsx'
 import SignInPage from '../features/auth/SignInPage.jsx'
 import CalendarPage from '../features/calendar/CalendarPage.jsx'
 import ChallengesPage from '../features/challenges/ChallengesPage.jsx'
+import NewChallengePage from '../features/challenges/NewChallengePage.jsx'
 import DailyTrackerPage from '../features/dailyTracking/DailyTrackerPage.jsx'
 import DashboardPage from '../features/dashboard/DashboardPage.jsx'
 import EditHabitPage from '../features/habits/EditHabitPage.jsx'
@@ -84,13 +86,15 @@ function ProtectedRouteGuard() {
     return <NoAccessPage />
   }
 
-  // Mount ProfileProvider, HabitsProvider, and DailyLogsProvider only inside the
-  // allowed (ownerSignedIn) branch so signing out stops all controllers cleanly.
+  // Mount ProfileProvider, HabitsProvider, DailyLogsProvider, and ChallengesProvider
+  // only inside the allowed (ownerSignedIn) branch so signing out stops all controllers cleanly.
   return (
     <ProfileProvider uid={user.uid} key={`profile-${user.uid}`}>
       <HabitsProvider uid={user.uid} key={user.uid}>
         <DailyLogsProvider uid={user.uid} key={user.uid}>
-          <AppShell />
+          <ChallengesProvider uid={user.uid} key={user.uid}>
+            <AppShell />
+          </ChallengesProvider>
         </DailyLogsProvider>
       </HabitsProvider>
     </ProfileProvider>
@@ -109,6 +113,7 @@ export default function AppRouter() {
         <Route path="/daily-tracker" element={<DailyTrackerPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/challenges" element={<ChallengesPage />} />
+        <Route path="/challenges/new" element={<NewChallengePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

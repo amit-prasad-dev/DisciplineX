@@ -25,6 +25,9 @@ export function getPageTitle(pathname) {
   if (/^\/habits\/[^/]+\/edit$/.test(pathname)) {
     return 'Edit habit'
   }
+  if (pathname === '/challenges/new') {
+    return 'New challenge'
+  }
   const match = NAV_ITEMS.find((item) => item.to === pathname)
   return match ? match.label : 'Page not found'
 }
