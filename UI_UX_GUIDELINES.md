@@ -55,8 +55,8 @@ Do not create abstractions for one-off elements without a clear benefit.
 
 ## 6. Charts and calendars
 
-- MVP Analytics charts (Recharts, lazy-loaded at `/analytics`) cover four views: overall completion trend (Monday-first weekly buckets), per-habit completion rate, weekday pattern, and numeric value trend for habits with a numeric target.
-- Each chart must include labels, tooltips, theme-aware semantic colors (light and dark themes), and a text summary or small data table; meaning must never depend on color alone.
+- MVP Analytics charts (Recharts, on the lazy-loaded `/analytics` route with an error boundary for a failed chunk load) cover four views: overall completion trend (Monday-first weekly buckets), per-habit completion rate, weekday pattern, and numeric value trend for habits with a numeric target.
+- Each chart is paired with a data table, includes labels and tooltips, uses theme-aware semantic colors (light and dark themes), and never lets meaning depend on color alone.
 - Fewer than 7 days of data displays a neutral `"Not enough data yet"` (`"not enough data yet"`) message instead of a chart.
 - Analytics MVP omits a heatmap (covered by Calendar), export, and sharing.
 - Calendar cells must not communicate status by color alone; include icons, labels, or accessible text.

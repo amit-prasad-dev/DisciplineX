@@ -32,7 +32,7 @@ Do not treat frontend route protection as database security. Firestore Security 
 - React Router
 - Lucide React
 - Vitest (unit testing) and oxlint (linting)
-- Recharts (Phase 8 Analytics; `/analytics` route lazy-loaded so Recharts stays out of the main JS bundle)
+- Recharts (Phase 8 Analytics; `/analytics` route lazy-loaded with an error boundary for a failed chunk load, and bundle size measured before and after adding the chart library)
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
@@ -127,7 +127,7 @@ src/
       components/
         ChallengeCard.jsx              # Phase 7
         ChallengeForm.jsx              # Phase 7
-    analytics/                         # Phase 8 (lazy-loaded AnalyticsPage, range selector & Recharts views rendering stats outputs)
+    analytics/                         # Phase 8 (lazy-loaded AnalyticsPage, failed-chunk error boundary, summary cards, tables & Recharts views rendering stats outputs)
       AnalyticsPage.jsx
     settings/
       SettingsPage.jsx
@@ -226,7 +226,7 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 
 - **Data source:** Analytics reuses the single-load `dailyLogs` session cache (`DailyLogsProvider`) and loaded `habits` (`HabitsProvider`) from Phase 7. It performs zero additional Firestore reads and stores no aggregate documents.
 - **Pure computation:** All Analytics series and summaries live in pure, unit-tested functions in `src/features/stats/` covering `7 days`, `30 days`, `90 days`, and `All time` (with each habit's range clamped to start no earlier than `habit.startDate`), evaluating scheduled eligible closed days only (excluding not-scheduled days, `archivePeriods`, future dates, and still-pending `todayKey`), producing overall completion trend (Monday-first weekly buckets), per-habit completion rate, weekday pattern, numeric target value trend, and `< 7 days` `"not enough data yet"` detection.
-- **UI & bundle boundary:** `/analytics` is lazy-loaded (`React.lazy` + `Suspense`) so `recharts` stays out of the main bundle. Chart components under `src/features/analytics/` only render pure stats outputs using theme-aware colors, non-color-only cues, and a paired text summary or small data table per chart.
+- **UI & bundle boundary:** The Analytics route (`/analytics`) is lazy-loaded, with an error boundary for a failed chunk load. The bundle size is measured before and after adding the chart library (`recharts`). Chart components under `src/features/analytics/` only render pure stats outputs; each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
 
 ## 5. Firebase configuration
 

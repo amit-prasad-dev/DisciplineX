@@ -85,12 +85,12 @@ Habit deletion should not erase historical logs. Prefer archive/soft-delete beha
 - Calculate all analytics purely from the shared single-load `dailyLogs` session cache and loaded `habits` in `src/features/stats` (no extra Firestore reads and no stored aggregates); chart components only render pure outputs.
 - Support reporting ranges of `7 days`, `30 days`, `90 days`, and `All time` (with each habit's window starting no earlier than its own `startDate`).
 - Count scheduled eligible closed days only (`Completion rate` excludes not-scheduled days, `archivePeriods`, future dates, and a still-pending `todayKey`).
-- Render four MVP charts using Recharts on the lazy-loaded `/analytics` route (keeping Recharts out of the main bundle):
+- Render four MVP charts using Recharts on the lazy-loaded `/analytics` route with an error boundary for a failed chunk load (bundle size measured before and after adding the chart library):
   - Overall completion trend (Monday-first weekly buckets).
   - Per-habit completion rate.
   - Weekday pattern.
   - Numeric value trend for habits with a numeric target.
-- Show `"Not enough data yet"` instead of a chart when fewer than 7 days of data exist, include an accessible text summary or small table for every chart, use theme-aware colors, and never rely on color alone.
+- Show `"Not enough data yet"` instead of a chart when fewer than 7 days of data exist; each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
 - Keep heatmap, export, and sharing out of MVP scope (Calendar covers the day-grid history).
 
 ### 5.8 Theme and settings

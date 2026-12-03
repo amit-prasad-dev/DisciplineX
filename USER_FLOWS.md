@@ -49,10 +49,10 @@ Future navigation items (Study, Fitness, Journal) should be added only when thos
 
 ## Flow 5: View analytics
 
-1. User opens **Analytics** (`/analytics`, lazy-loaded so Recharts stays out of the main bundle).
+1. User opens **Analytics** (`/analytics`, lazy-loaded with an error boundary for a failed chunk load; bundle size measured before and after adding the chart library).
 2. Analytics reuses the single-load `dailyLogs` session cache and loaded `habits` with no extra Firestore reads.
 3. User chooses a reporting range (`7 days`, `30 days`, `90 days`, or `All time`; each habit starts no earlier than its own `startDate`).
-4. When fewer than 7 days of data exist, Analytics displays a neutral `"Not enough data yet"` message instead of a chart; otherwise it displays the four MVP charts (overall Monday-first weekly completion trend, per-habit completion rate over scheduled eligible closed days excluding archived periods and a still-pending `todayKey`, weekday pattern, and numeric value trend for numeric-target habits), each paired with a text summary or small data table and theme-aware non-color-only encoding.
+4. When fewer than 7 days of data exist, Analytics displays a neutral `"Not enough data yet"` message instead of a chart; otherwise it displays the four MVP charts (overall Monday-first weekly completion trend, per-habit completion rate over scheduled eligible closed days excluding archived periods and a still-pending `todayKey`, weekday pattern, and numeric value trend for numeric-target habits), where each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
 
 ## Flow 6: Change theme
 
