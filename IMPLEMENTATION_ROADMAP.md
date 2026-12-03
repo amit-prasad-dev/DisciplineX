@@ -80,14 +80,18 @@ Build and verify one phase at a time. Do not ask an AI coding agent to implement
 
 **Exit criteria:** `dailyLogs` loads once per session (~1,800 reads/session at 5 habits/day within Spark limits); `archivePeriods` and `challenges` rules are tested and deployed before app writes; all streak, completion-rate, `archivePeriods`, calendar, and challenge rules and edge cases in `BUSINESS_RULES.md` pass; Calendar is view-only; Challenges support creation, derived states without early outcomes, extension up to 730 days, and abandon-only; Dashboard displays real read-only `Streaks`, `Weekly overview`, and `Active challenge` cards alongside one shared logs-error Retry banner.
 
-**Phase 7 close-out status:** Automated verification (`npm run lint`, `npm test`, `npm run check:rules`, `npm run test:rules`, `npm run build` + `dist/` no-gRPC check) has been completed on the Phase 7 codebase, while confirming the Console Rules tab matches the local `firestore.rules` (last deployed at Steps 7.1 and 7.5; no rules change since), Section 5 manual UI/network browser checks in [TESTING_STRATEGY.md](TESTING_STRATEGY.md), and two open product-rule questions recorded in [CHANGELOG.md](CHANGELOG.md) remain pending before Phase 7 can be considered verified in production.
+**Phase 7 close-out status:** Automated verification (`npm run lint`, `npm test`, `npm run check:rules`, `npm run test:rules`, `npm run build` + `dist/` no-gRPC check) has been completed on the Phase 7 codebase, while confirming the Console Rules tab matches the local `firestore.rules` (last deployed at Steps 7.1 and 7.5; no rules change since) and Section 5 manual UI/network browser checks in [TESTING_STRATEGY.md](TESTING_STRATEGY.md) remain pending before Phase 7 can be considered verified in production.
 
-## Phase 8 — Analytics
-- Add weekly/monthly summaries and charts.
-- Calculate from source records.
-- Avoid misleading percentages and empty-state errors.
+## Phase 8 — Analytics (In progress)
+- Step 8.0: Record Phase 8 product, analytics, and architecture decisions in the project docs and resolve the open streak and challenge wording items (docs only).
+- Step 8.1: Add pure, SDK-free analytics calculation functions in `src/features/stats/` with unit tests (`7 days`, `30 days`, `90 days`, `All time` ranges clamped so each habit starts no earlier than `startDate`; scheduled eligible closed days only excluding not-scheduled days, `archivePeriods`, future dates, and still-pending `todayKey`; Monday-first weekly overall completion trend buckets; per-habit completion rate; weekday pattern; numeric value trend for habits with a numeric target; fewer than `7` days `"not enough data yet"` detection).
+- Step 8.2: Install `recharts`, lazy-load `/analytics` (`React.lazy` + `Suspense`) so `recharts` stays out of the main bundle, and build the `AnalyticsPage` shell and range selector reading solely from the shared `dailyLogs` cache and `habits` with no new Firestore reads.
+- Step 8.3: Build the overall completion trend chart (Monday-first weekly buckets) using Recharts with theme-aware colors, non-color-only cues, and a text summary or small table.
+- Step 8.4: Build the per-habit completion rate and weekday pattern charts with theme-aware colors, non-color-only cues, and text summaries or small tables.
+- Step 8.5: Build the numeric value trend chart (for numeric-target habits) and empty states (`< 7 days` `"Not enough data yet"` message instead of a chart; out-of-scope: heatmap, export, sharing).
+- Step 8.6: Close out Phase 8 (audit, accessibility, theme & responsive checks, `npm run lint`, `npm test`, `npm run build` verifying `recharts` split out of the main bundle + `dist/` no-gRPC check, docs sync, `CHANGELOG.md`).
 
-**Exit criteria:** Chart values reconcile with underlying logs.
+**Exit criteria:** Pure analytics functions in `src/features/stats/` are unit-tested and reconcile with the shared single-load `dailyLogs` cache (zero new Firestore reads, no stored aggregates); `/analytics` is lazy-loaded with `recharts` outside the main chunk; all four MVP charts render with text summaries/tables and theme-aware non-color encoding, showing `"Not enough data yet"` when fewer than 7 days of data exist.
 
 ## Phase 9 — Future modules
 - Study tracker.

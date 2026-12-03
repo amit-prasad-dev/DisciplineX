@@ -45,9 +45,16 @@ Future navigation items (Study, Fitness, Journal) should be added only when thos
 3. User selects start date (`todayKey` to `todayKey + 365`) and duration (`30`, `45`, `60`, `75`, `90`, `100`, `120` days or custom `1`–`365`).
 4. User chooses `"every day, every linked habit completed"` (`{ type: 'allDays' }`) or `"at least X% completed"` (`{ type: 'minPercent', percent: 50..100 }`) and selects `1`–`20` `active` linked habits.
 5. App calculates `endDate = startDate + durationDays - 1`, stores `status: 'active'`, and displays derived lifecycle state (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`), `"Day X of N"`, and `"Days completed"` (plus rate for percentage challenges).
-6. User can extend the challenge anytime unless abandoned (`newEndDate > previousEndDate`, total `durationDays <= 730`, up to `50` extensions without erasing progress) or abandon it (never deleted).
+6. User sees the `Extend` control on any un-abandoned challenge (including an ended, non-abandoned challenge after `endDate` has passed) and can extend it (`newEndDate > previousEndDate`, total `durationDays <= 730`, up to `50` extensions recorded in `extensionHistory` without erasing progress) or abandon it (never deleted; an abandoned challenge does not show `Extend`).
 
-## Flow 5: Change theme
+## Flow 5: View analytics
+
+1. User opens **Analytics** (`/analytics`, lazy-loaded so Recharts stays out of the main bundle).
+2. Analytics reuses the single-load `dailyLogs` session cache and loaded `habits` with no extra Firestore reads.
+3. User chooses a reporting range (`7 days`, `30 days`, `90 days`, or `All time`; each habit starts no earlier than its own `startDate`).
+4. When fewer than 7 days of data exist, Analytics displays a neutral `"Not enough data yet"` message instead of a chart; otherwise it displays the four MVP charts (overall Monday-first weekly completion trend, per-habit completion rate over scheduled eligible closed days excluding archived periods and a still-pending `todayKey`, weekday pattern, and numeric value trend for numeric-target habits), each paired with a text summary or small data table and theme-aware non-color-only encoding.
+
+## Flow 6: Change theme
 
 1. User opens Settings or uses the theme control.
 2. User chooses Light, Dark, or System.

@@ -32,7 +32,7 @@ Do not treat frontend route protection as database security. Firestore Security 
 - React Router
 - Lucide React
 - Vitest (unit testing) and oxlint (linting)
-- Recharts when analytics are implemented
+- Recharts (Phase 8 Analytics; `/analytics` route lazy-loaded so Recharts stays out of the main JS bundle)
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
@@ -104,7 +104,7 @@ src/
         DateSelector.jsx               # Phase 6
     shared/
       dayAggregateStyles.js            # Phase 7 shared day-aggregate style/icon map
-    stats/                             # Phase 7 (pure streak, day aggregate & weekly overview calculations)
+    stats/                             # Phase 7–8 (pure streak, day aggregate, weekly overview & analytics calculations)
       dayAggregate.js
       habitStats.js
       weekOverview.js
@@ -127,7 +127,8 @@ src/
       components/
         ChallengeCard.jsx              # Phase 7
         ChallengeForm.jsx              # Phase 7
-    analytics/
+    analytics/                         # Phase 8 (lazy-loaded AnalyticsPage, range selector & Recharts views rendering stats outputs)
+      AnalyticsPage.jsx
     settings/
       SettingsPage.jsx
   context/
@@ -221,6 +222,12 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 - `ChallengesProvider` mounts inside `ownerSignedIn` and binds a framework-free `challengesController` via `useSyncExternalStore`, loading `users/{uid}/challenges` once per session via `getDocs` (no `onSnapshot`).
 - Challenge actions (`createChallenge`, `extendChallenge`, `abandonChallenge`) enforce the `50`-challenge cap and pure domain rules synchronously, write full documents atomically with `setDoc` (no `merge`, no `deleteDoc`), reuse the `10s` slow-load / `15s` save timeout -> `unconfirmed` / single-flight lock / late-response-cancellation guarantees from Sections 4b–4c, and update React state only after confirmation.
 
+## 4e. Analytics contract (Phase 8)
+
+- **Data source:** Analytics reuses the single-load `dailyLogs` session cache (`DailyLogsProvider`) and loaded `habits` (`HabitsProvider`) from Phase 7. It performs zero additional Firestore reads and stores no aggregate documents.
+- **Pure computation:** All Analytics series and summaries live in pure, unit-tested functions in `src/features/stats/` covering `7 days`, `30 days`, `90 days`, and `All time` (with each habit's range clamped to start no earlier than `habit.startDate`), evaluating scheduled eligible closed days only (excluding not-scheduled days, `archivePeriods`, future dates, and still-pending `todayKey`), producing overall completion trend (Monday-first weekly buckets), per-habit completion rate, weekday pattern, numeric target value trend, and `< 7 days` `"not enough data yet"` detection.
+- **UI & bundle boundary:** `/analytics` is lazy-loaded (`React.lazy` + `Suspense`) so `recharts` stays out of the main bundle. Chart components under `src/features/analytics/` only render pure stats outputs using theme-aware colors, non-color-only cues, and a paired text summary or small data table per chart.
+
 ## 5. Firebase configuration
 
 Use environment variables for Firebase web-app configuration, for example `VITE_FIREBASE_API_KEY` and other required `VITE_FIREBASE_*` values.
@@ -251,7 +258,7 @@ Store user data beneath `users/{uid}/...`. Every read and write must be scoped t
 
 - Prefer queries scoped to the current user and required date range.
 - Avoid subscribing to large collections when a small date range is sufficient.
-- In Phase 7, `dailyLogs` loads once per session via a single `getDocs` read into one shared in-memory cache (no composite index; per-date queries are removed). Estimate: 5 habits logged daily produces ~1,800 documents per year (~1,800 reads per full page load), well within the free Spark plan allowance of 50,000 reads per day. Revisit with date-bounded / `{date}_{habitId}` prefix-range queries when total logs approach ~5,000 (~2.5 years at 5 habits/day), and verify real read usage in Phase 10.
+- In Phase 7, `dailyLogs` loads once per session via a single `getDocs` read into one shared in-memory cache (no composite index; per-date queries are removed), and Phase 8 Analytics reuses this same cache with zero additional Firestore reads. Estimate: 5 habits logged daily produces ~1,800 documents per year (~1,800 reads per full page load), well within the free Spark plan allowance of 50,000 reads per day. Revisit with date-bounded / `{date}_{habitId}` prefix-range queries when total logs approach ~5,000 (~2.5 years at 5 habits/day), and verify real read usage in Phase 10.
 - Paginate history where needed.
 - Avoid duplicate reads caused by component remounts.
 - Review Firestore usage and pricing before enabling paid features.

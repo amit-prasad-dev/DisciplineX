@@ -17,9 +17,8 @@ Prioritize pure functions:
 - Derived daily state resolution (`Completed`, `Missed`, `Pending`, `Upcoming`, `Not scheduled`), midnight closing with no grace period, and `Not scheduled` handling when a habit with an existing log is unscheduled today.
 - `archivePeriods` `[from, to)` eligibility exclusion (same-day collapse, `50`-entry block, unconditional `from = todayKey`, legacy empty fallback), Monday-first Calendar grid & aggregate day states (`All completed`, `Some completed`, `None completed`, `Pending`, `Upcoming`, `No habits scheduled`, partial numeric never `Some completed`, view-only `"Archived habit"` entries), and Challenge lifecycle/evaluation/extension rules.
 - Daily log editability (`startDate..todayKey`, `endDate`, archived/future blocking), `0..100000` numeric bounds and `2`-decimal rounding, `"N of M"` count summaries, and snapshot rules (`nameSnapshot` fixed on create, target snapshots refreshed per write).
-- Daily completion rate.
-- Current streak.
-- Longest streak.
+- Daily completion rate and Phase 8 Analytics calculations in `src/features/stats/` (`7 days`, `30 days`, `90 days`, `All time` ranges starting no earlier than each habit's `startDate`; exclusion of not-scheduled days, `archivePeriods`, future dates, and still-pending `todayKey`; Monday-first weekly overall completion trend buckets; per-habit completion rate; weekday pattern; numeric target value trend; fewer than `7` days `"not enough data yet"` threshold).
+- Current streak and longest streak (first completed scheduled day gives a streak of `1`; still-pending `todayKey` never breaks a streak and adds only once completed).
 - Challenge end-date calculation.
 - Challenge progress calculation.
 
@@ -27,7 +26,7 @@ Include edge cases from `BUSINESS_RULES.md`.
 
 ## 3. Component tests
 
-The project currently has no DOM/component test runner (no `jsdom` or Testing Library); UI interaction checks for Daily Tracker, Dashboard, Habit forms, theme switching, Calendar, and Challenges are verified via the Section 5 manual test checklist.
+The project currently has no DOM/component test runner (no `jsdom` or Testing Library); UI interaction checks for Daily Tracker, Dashboard, Habit forms, theme switching, Calendar, Challenges, and Analytics are verified via the Section 5 manual test checklist.
 
 ## 4. Service/integration tests
 
@@ -49,7 +48,8 @@ Do not rely only on UI hiding to prove data security.
 - [ ] Habit can be created, edited, and archived.
 - [ ] Habits and profile persist after reload (`createdAt` asc / `id` asc order), and failed offline saves keep typed input with a neutral error.
 - [ ] Dashboard shows `"Today's progress"` (`"N of M completed so far today"` or `"No habits scheduled today"`), `"Scheduled today"` (`Completed`/`Pending`, read-only), `"Streaks"` (active habits only), `"Weekly overview"` (Monday–Sunday aggregate day states), and `"Active challenge"` (or neutral `"—"` with `"Create a challenge"`), with one shared logs `Retry` banner on load failure.
-- [ ] Calendar shows the Monday-first month grid with aggregate day states (text + icon), view-only day details (marking eligible archived habits as `"Archived habit"`), and `"Open in Daily Tracker"`; Challenges supports creation, derived lifecycle states (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`), extension up to 730 days, and abandon without deleting.
+- [ ] Calendar shows the Monday-first month grid with aggregate day states (text + icon), view-only day details (marking eligible archived habits as `"Archived habit"`), and `"Open in Daily Tracker"`; Challenges supports creation, derived lifecycle states (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`), `Extend` shown on active and ended non-abandoned challenges (up to 730 days, recorded in `extensionHistory`; never on abandoned challenges), and abandon without deleting.
+- [ ] Analytics (`/analytics`) lazy-loads without bundling `recharts` into the main JS chunk, reuses the single-load `dailyLogs` cache with zero extra Firestore reads, switches cleanly across `7 days`, `30 days`, `90 days`, and `All time`, renders the 4 MVP Recharts charts with theme-aware non-color encoding and text summaries/tables, and shows `"Not enough data yet"` when fewer than 7 days of data exist.
 - [ ] Daily Tracker supports date navigation (prev/next/`"Today"`/picker), boolean checkbox toggles, numeric value (`0..100000`, `2` decimals) + Save, view-only `"Upcoming"` future dates, and neutral `"Missed"` styling without showing archived habits.
 - [ ] Habit completion persists after reload.
 - [ ] Completion can be corrected.

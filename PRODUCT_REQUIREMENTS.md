@@ -26,6 +26,7 @@ The first release is personal-use only. The data model and security model should
 - Complex team or organization management.
 - Email/password sign-in, password reset, and email-verification screens (MVP uses Google sign-in only).
 - Cloud Functions and Identity Platform upgrades (blocking functions); MVP stays on the free Spark plan.
+- Analytics heatmap (Calendar already covers historical day grid views), data export, and sharing (out of scope for MVP Analytics).
 
 ## 4. Target user
 
@@ -78,15 +79,27 @@ Habit deletion should not erase historical logs. Prefer archive/soft-delete beha
 - Create a challenge with title (`1–80` trimmed), optional description (`1–300` or `null`), start date (`todayKey` to `todayKey + 365`), duration (presets `30`, `45`, `60`, `75`, `90`, `100`, `120` days or custom `1` to `365` whole days; `endDate = startDate + durationDays - 1`), and `1` to `20` `active` linked habits (max `50` challenges per user).
 - Choose the success rule at creation: either `"every day, every linked habit completed"` (`{ type: "allDays" }`) or `"at least X% completed"` (`{ type: "minPercent", percent: <integer 50..100> }`).
 - Store status as `'active'` or `'abandoned'` only (abandon instead of deleting; immutable once abandoned) and derive lifecycle states (`upcoming`, `in progress`, `succeeded`, `not succeeded`, `no eligible days`), `"Day X of N"`, `"Days completed"` (closed days with all eligible linked habits completed, plus current rate for `minPercent`), without resolving an outcome early before `endDate` closes or claiming success merely because `endDate` passed.
-- Allow extending an un-abandoned challenge anytime (including after `endDate` passes) with `newEndDate > previousEndDate` and total `durationDays <= 730`, updating `durationDays` and `endDate`, appending `{ previousEndDate, newEndDate, extendedAt }` to `extensionHistory` (max `50`), and preserving all prior progress.
+- Show `Extend` on un-abandoned challenges anytime (including ended, non-abandoned challenges after `endDate` passes; an `abandoned` challenge does not get `Extend`), requiring `newEndDate > previousEndDate` and total `durationDays <= 730`, updating `durationDays` and `endDate`, recording `{ previousEndDate, newEndDate, extendedAt }` in `extensionHistory` (max `50`), and preserving all prior progress.
 
-### 5.7 Theme and settings
+### 5.7 Analytics
+- Calculate all analytics purely from the shared single-load `dailyLogs` session cache and loaded `habits` in `src/features/stats` (no extra Firestore reads and no stored aggregates); chart components only render pure outputs.
+- Support reporting ranges of `7 days`, `30 days`, `90 days`, and `All time` (with each habit's window starting no earlier than its own `startDate`).
+- Count scheduled eligible closed days only (`Completion rate` excludes not-scheduled days, `archivePeriods`, future dates, and a still-pending `todayKey`).
+- Render four MVP charts using Recharts on the lazy-loaded `/analytics` route (keeping Recharts out of the main bundle):
+  - Overall completion trend (Monday-first weekly buckets).
+  - Per-habit completion rate.
+  - Weekday pattern.
+  - Numeric value trend for habits with a numeric target.
+- Show `"Not enough data yet"` instead of a chart when fewer than 7 days of data exist, include an accessible text summary or small table for every chart, use theme-aware colors, and never rely on color alone.
+- Keep heatmap, export, and sharing out of MVP scope (Calendar covers the day-grid history).
+
+### 5.8 Theme and settings
 - Support light, dark, and system theme preference.
 - Persist the selected preference.
 - Display the stored profile time zone read-only (`DEFAULT_TIME_ZONE` `'Asia/Kolkata'` continues to govern `todayKey` in Phase 7; time-zone editing remains deferred).
 - Provide a way to review account/data settings when authentication is introduced.
 
-### 5.8 Future modules (not part of the first MVP)
+### 5.9 Future modules (not part of the first MVP)
 - Study sessions and topic tracking.
 - Fitness/workout logs.
 - Daily journal.

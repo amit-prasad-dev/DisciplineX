@@ -115,7 +115,7 @@ Update mutability: only `endDate`, `durationDays`, `status`, `extensionHistory`,
 ## 7. Indexes
 
 Create composite indexes only when Firestore reports they are required by real queries. Document each required index and its purpose in the repository.
-In Phase 7, `habits`, `dailyLogs`, and `challenges` are each loaded via a single collection `getDocs` read with no `where` or `orderBy` clauses, requiring no custom composite index.
+In Phase 7, `habits`, `dailyLogs`, and `challenges` are each loaded via a single collection `getDocs` read with no `where` or `orderBy` clauses, requiring no custom composite index. In Phase 8, Analytics adds no new Firestore collections, stored aggregate documents, queries, or indexes — all charts and metrics compute purely from the existing shared `dailyLogs` session cache and `habits` state.
 
 ## 8. Schema evolution
 

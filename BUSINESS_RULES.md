@@ -43,8 +43,9 @@ Rules:
 
 For a daily dashboard in Phase 6, `"Today's progress"` shows a count (`"N of M completed so far today"` for active scheduled habits, clearly labelled as today and still in progress, with no percentage; `"No habits scheduled today"` when active habits exist and none are scheduled today — never `"0 of 0"`), and Daily Tracker shows `"N of M completed"` for the selected date.
 In Phase 7, pure stats helpers (`src/features/stats/`) compute per-habit `currentStreak`, `longestStreak`, and `completionRate` across scheduled and eligible days (excluding `archivePeriods` `[from, to)`):
-- `completionRate` evaluates **eligible closed scheduled days** (`date < todayKey`): `completedCount / eligibleClosedCount × 100`. A habit with **zero eligible closed days** shows `"—"` for the rate and `0` for streaks.
-- Dashboard `"Today's progress"` remains count-only in Phase 7 (no percentage), while Dashboard adds `Streaks` (active habits only), `Weekly overview`, and `Active challenge` cards; charts and weekly/monthly trends remain in Phase 8.
+- `completionRate` evaluates **eligible closed scheduled days** (`date < todayKey`): `completedCount / eligibleClosedCount × 100`. Excluded: not-scheduled days, `archivePeriods` intervals, future dates, and `todayKey` while still pending/in-progress. A habit with **zero eligible closed days** shows `"—"` for the rate.
+- Dashboard `"Today's progress"` remains count-only (no percentage), while Dashboard shows `Streaks` (active habits only), `Weekly overview`, and `Active challenge` cards.
+- In Phase 8, pure analytics functions (`src/features/stats/`) calculate across the selected reporting range (`7 days`, `30 days`, `90 days`, `All time`), clamping each habit's window so it starts no earlier than that habit's own `startDate`. Overall completion trend buckets weeks Monday-first (`WEEK_START_KEY = 'mon'`, summing weekly numerator and denominator before rounding per Section 8); fewer than `7` days of data shows a `"not enough data yet"` empty state instead of a chart.
 
 ## 3b. Calendar and Weekly overview aggregate day states
 
@@ -60,14 +61,14 @@ Selecting a day in Calendar displays a **view-only** list of eligible habits for
 
 ## 4. Current streak
 
-A streak is based on consecutive scheduled and eligible opportunities (derived per date via `deriveHabitDailyState`, respecting effective-dated versions), not necessarily consecutive calendar dates.
+A streak counts consecutive scheduled and eligible days that are completed (derived per date via `deriveHabitDailyState`, respecting effective-dated versions), not necessarily consecutive calendar dates.
 
-- A completed scheduled day continues the streak.
+- A completed scheduled day continues the streak; the **first completed scheduled day gives a streak of `1`** (`currentStreak = 1`, `longestStreak = 1`), even when that first completed day is `todayKey` before midnight close.
 - A missed scheduled day breaks the streak.
 - A non-scheduled day (including an ineligible date inside an `archivePeriods` `[from, to)` interval) does not break the streak.
 - Future dates do not affect the current streak.
-- For the current in-progress day (`todayKey`): if `todayKey` is `Completed`, it is counted in `currentStreak` immediately; otherwise `currentStreak` counts up to yesterday and `todayKey` (`Pending`) never breaks it.
-- A habit with zero eligible closed days has `currentStreak = 0` and `longestStreak = 0`.
+- For the current in-progress day (`todayKey`): a **still-pending `todayKey` never breaks a streak** and adds to `currentStreak` only once completed.
+- A habit with zero completed eligible scheduled days (for example, zero eligible closed days and `todayKey` not completed) has `currentStreak = 0` and `longestStreak = 0`.
 
 ## 5. Longest streak
 
@@ -109,7 +110,7 @@ The longest streak is the highest number of consecutive completed scheduled oppo
   - No early outcomes: an active started challenge remains `'in progress'` until `endDate` has closed (`todayKey > endDate`), then resolves to `'succeeded'`, `'not succeeded'`, or `'no eligible days'`.
   - Challenge days with zero eligible linked habits are excluded from both numerator and denominator; zero eligible opportunities at the end resolves to the neutral state `'no eligible days'` (never `'succeeded'`).
   - Under `allDays`: succeeds when every eligible day across `[startDate, endDate]` had all eligible linked habits completed. Under `minPercent`: rate = `completed eligible linked habit-days / all eligible linked habit-days × 100` over the closed days of the challenge (`percent` is an integer `50..100`). `"Days completed"` (both rules) counts closed challenge days on which every eligible linked habit was completed; the `minPercent` view also shows its current rate.
-- Extensions are permitted anytime unless `status == 'abandoned'` (including after `endDate` has passed), requiring `newEndDate > previousEndDate` and total `durationDays <= 730` (app-side), updating `endDate` and `durationDays`, appending `{ previousEndDate, newEndDate, extendedAt }` to `extensionHistory` (capped at `50`), and never rewriting prior progress.
+- `Extend` is shown on an active challenge (including an **ended, non-abandoned challenge** after `endDate` has passed) and is **not shown on an `'abandoned'` challenge**. Extensions require `newEndDate > previousEndDate` and total `durationDays <= 730` (app-side), update `endDate` and `durationDays`, append `{ previousEndDate, newEndDate, extendedAt }` to `extensionHistory` (capped at `50`), and never rewrite prior progress.
 
 ## 8. Rounding and display
 
