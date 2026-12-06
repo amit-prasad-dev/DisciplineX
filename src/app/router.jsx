@@ -1,11 +1,12 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import LazyRouteBoundary from '../components/common/LazyRouteBoundary.jsx'
 import LoadingState from '../components/common/LoadingState.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
 import { ChallengesProvider } from '../context/ChallengesContext.jsx'
 import { DailyLogsProvider } from '../context/DailyLogsContext.jsx'
 import { HabitsProvider } from '../context/HabitsContext.jsx'
 import { ProfileProvider } from '../context/ProfileContext.jsx'
-import AnalyticsPage from '../features/analytics/AnalyticsPage.jsx'
 import {
   getAuthGateDecision,
   sanitizeReturnPath,
@@ -24,6 +25,22 @@ import NewHabitPage from '../features/habits/NewHabitPage.jsx'
 import SettingsPage from '../features/settings/SettingsPage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import NotFoundPage from './NotFoundPage.jsx'
+
+const AnalyticsPage = lazy(() =>
+  import('../features/analytics/AnalyticsPage.jsx'),
+)
+
+function AnalyticsRoute() {
+  const { pathname } = useLocation()
+
+  return (
+    <LazyRouteBoundary key={pathname} resetKey={pathname}>
+      <Suspense fallback={<LoadingState label="Loading analytics" />}>
+        <AnalyticsPage />
+      </Suspense>
+    </LazyRouteBoundary>
+  )
+}
 
 function FullPageAuthLoading() {
   return (
@@ -114,7 +131,7 @@ export default function AppRouter() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/challenges" element={<ChallengesPage />} />
         <Route path="/challenges/new" element={<NewChallengePage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/analytics" element={<AnalyticsRoute />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
