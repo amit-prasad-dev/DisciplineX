@@ -1,9 +1,9 @@
 import { Component } from 'react'
 import { AlertCircle, RotateCw } from 'lucide-react'
-import { getLazyRouteErrorMessage } from './lazyRouteError.js'
+import { resolveLazyBoundaryDisplay } from './lazyRouteError.js'
 
 /**
- * Class error boundary for lazy-loaded route chunks inside AppShell.
+ * Class error boundary for lazy-loaded chunks inside AppShell.
  * Resets automatically when `resetKey` (for example `pathname`) changes.
  */
 export default class LazyRouteBoundary extends Component {
@@ -41,7 +41,12 @@ export default class LazyRouteBoundary extends Component {
       return this.props.children
     }
 
-    const message = getLazyRouteErrorMessage(this.state.error)
+    const { title, message, showReload } = resolveLazyBoundaryDisplay({
+      title: this.props.title,
+      message: this.props.message,
+      showReload: this.props.showReload,
+      error: this.state.error,
+    })
 
     return (
       <section
@@ -53,22 +58,22 @@ export default class LazyRouteBoundary extends Component {
             <AlertCircle size={20} strokeWidth={2} aria-hidden="true" />
           </div>
 
-          <h1 className="mt-4 text-lg font-semibold text-text">
-            Page unavailable
-          </h1>
+          <h2 className="mt-4 text-lg font-semibold text-text">{title}</h2>
 
           <p className="mt-2 text-sm text-text-muted">{message}</p>
 
-          <div className="mt-6">
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface-subtle px-4 py-2 text-sm font-semibold text-text transition-colors duration-150 hover:bg-surface motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <RotateCw size={16} strokeWidth={2} aria-hidden="true" />
-              <span>Reload page</span>
-            </button>
-          </div>
+          {showReload ? (
+            <div className="mt-6">
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface-subtle px-4 py-2 text-sm font-semibold text-text transition-colors duration-150 hover:bg-surface motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <RotateCw size={16} strokeWidth={2} aria-hidden="true" />
+                <span>Reload page</span>
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
     )

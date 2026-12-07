@@ -21,6 +21,7 @@ export default function PerHabitRatesTable({
       </h2>
 
       <div
+        id="analytics-per-habit-table"
         tabIndex={0}
         role="region"
         aria-label="Per-habit completion rates table"

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import EmptyState from '../../components/common/EmptyState.jsx'
 import ErrorState from '../../components/common/ErrorState.jsx'
+import LazyRouteBoundary from '../../components/common/LazyRouteBoundary.jsx'
 import LoadingState from '../../components/common/LoadingState.jsx'
 import { useDailyLogs } from '../../hooks/useDailyLogs.js'
 import { useHabits } from '../../hooks/useHabits.js'
@@ -16,6 +17,12 @@ import {
   getHabitsViewState,
   getInvalidHabitsNotice,
 } from '../habits/habitsViewState.js'
+import {
+  buildNumericChartData,
+  buildPerHabitChartData,
+  buildWeekdayChartData,
+  buildWeeklyChartData,
+} from '../stats/analyticsChartData.js'
 import { ANALYTICS_RANGES, computeAnalyticsReport } from '../stats/analyticsStats.js'
 import {
   ANALYTICS_RANGE_OPTIONS,
@@ -27,6 +34,8 @@ import NumericTrendsSection from './components/NumericTrendsSection.jsx'
 import PerHabitRatesTable from './components/PerHabitRatesTable.jsx'
 import WeekdayPatternTable from './components/WeekdayPatternTable.jsx'
 import WeeklyTrendTable from './components/WeeklyTrendTable.jsx'
+
+const AnalyticsCharts = lazy(() => import('./components/AnalyticsCharts.jsx'))
 
 const RANGE_LABEL_BY_VALUE = Object.freeze(
   Object.fromEntries(
@@ -81,6 +90,18 @@ export default function AnalyticsPage() {
       range,
     })
   }, [viewState, habits, history.logsByDate, todayKey, range])
+
+  const chartData = useMemo(() => {
+    if (!report) {
+      return null
+    }
+    return {
+      weeklyChartData: buildWeeklyChartData(report.weeklyTrend),
+      perHabitChartData: buildPerHabitChartData(report.perHabitRates),
+      weekdayChartData: buildWeekdayChartData(report.weekdayPattern),
+      numericChartData: buildNumericChartData(report.numericTrends),
+    }
+  }, [report])
 
   function handleRangeChange(nextRange) {
     if (nextRange === range) {
@@ -217,6 +238,23 @@ export default function AnalyticsPage() {
         isLoadError={isHistoryError}
       />
 
+      {!isHistoryError && report?.summary.hasEnoughData && chartData ? (
+        <LazyRouteBoundary
+          title="Charts unavailable"
+          message="Charts couldn't load. The data tables below still work."
+          showReload={false}
+          resetKey={range}
+        >
+          <Suspense fallback={<LoadingState label="Loading charts" />}>
+            <AnalyticsCharts
+              weeklyChartData={chartData.weeklyChartData}
+              perHabitChartData={chartData.perHabitChartData}
+              weekdayChartData={chartData.weekdayChartData}
+            />
+          </Suspense>
+        </LazyRouteBoundary>
+      ) : null}
+
       <WeeklyTrendTable
         weeklyTrend={report?.weeklyTrend ?? []}
         hasEnoughData={report?.summary.hasEnoughData ?? false}
@@ -239,6 +277,7 @@ export default function AnalyticsPage() {
         numericTrends={
           report?.numericTrends ?? { windowLimitedTo90Days: false, series: [] }
         }
+        numericChartData={chartData?.numericChartData ?? []}
         isLoadError={isHistoryError}
       />
     </section>

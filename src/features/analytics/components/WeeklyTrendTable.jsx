@@ -32,6 +32,7 @@ export default function WeeklyTrendTable({
         </div>
       ) : (
         <div
+          id="analytics-weekly-table"
           tabIndex={0}
           role="region"
           aria-label="Weekly completion trend table"

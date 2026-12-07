@@ -25,6 +25,7 @@ export default function WeekdayPatternTable({
       </h2>
 
       <div
+        id="analytics-weekday-table"
         tabIndex={0}
         role="region"
         aria-label="Weekday completion pattern table"
