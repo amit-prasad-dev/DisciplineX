@@ -32,11 +32,11 @@ Do not treat frontend route protection as database security. Firestore Security 
 - React Router
 - Lucide React
 - Vitest (unit testing) and oxlint (linting)
-- Recharts (Phase 8 Analytics; `/analytics` route lazy-loaded with an error boundary for a failed chunk load, and bundle size measured before and after adding the chart library)
+- Recharts (`^3.11.3`; Phase 8 Analytics, lazy-loaded on `/analytics` with an error boundary for a failed chunk load, and bundle size measured before and after adding the chart library)
 - Firebase JavaScript SDK
 
 Use versions compatible with one another and record the installed versions in `package.json` and the lockfile.
-In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measured `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore); in Phase 6, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `983.34 kB` (`gzip: 290.37 kB`). In Phase 7, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `1,064.10 kB` (`gzip: 307.03 kB`; Vite emits its `> 500 kB` chunk-size warning, with route-level code splitting recommended as a future optimization).
+In Phase 5, `firebase` `^13.4.0` was verified current (`13.4.0`), `@grpc/grpc-js` remains present in `node_modules` as a transitive dependency flagged by `npm audit --omit=dev` and is absent from the production bundle (no match for `grpc-js|@grpc|http2` in `dist/assets/*.js`; the word `"grpc"` alone matches Firestore's own browser code and is a known false positive; re-run this check at every release and whenever `firebase` is updated). The Phase 5 production JS bundle measured `941.44 kB` (`gzip: 280.68 kB`, up from `458.19 kB` before Firestore); in Phase 6, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `983.34 kB` (`gzip: 290.37 kB`). In Phase 7, `firebase` `13.4.0` remains current (`npm audit --omit=dev` flags 4 high-severity advisories on `@grpc/grpc-js <=1.13.5`), `dist/assets/*.js` remains clean of `grpc-js|@grpc|http2`, and the production JS bundle measures `1,064.10 kB` (`gzip: 307.03 kB`; Vite emits its `> 500 kB` chunk-size warning, with route-level code splitting recommended as a future optimization). In Phase 8, `recharts` (`^3.11.3`) was added without new advisories (`npm audit --omit=dev` reports `5` high-severity advisories across `2` packages: `2` advisories on `@grpc/grpc-js <=1.13.5` and `3` advisories on `websocket-driver <=0.8.2` via `firebase@13.4.0` -> `@firebase/database@1.1.6` -> `faye-websocket@0.11.4`, with Phase 7's `"4"` reflecting four affected packages for the two `@grpc/grpc-js` advisories; `dist/assets/*.js` remains clean of both `grpc-js|@grpc|http2` and `websocket-driver`); Step 8.2 (lazy `/analytics` route before `recharts`) measured main JS `1,067.96 kB` (`gzip: 308.44 kB`) and lazy `AnalyticsPage` `29.01 kB` (`gzip: 6.79 kB`), while Step 8.3 (with `recharts`) measures main JS `1,068.31 kB` (`gzip: 308.58 kB`), `AnalyticsPage` `36.12 kB` (`gzip: 8.67 kB`), `AnalyticsCharts` `33.77 kB` (`gzip: 10.63 kB`), `NumericTrendChart` `29.74 kB` (`gzip: 8.83 kB`), shared Recharts core chunk (`ChartTooltip-*.js`) `397.14 kB` (`gzip: 113.30 kB`), and CSS `28.95 kB` (`gzip: 6.18 kB`), with `"recharts"` absent from the main chunk and `AnalyticsPage` chunk.
 
 ## 3. Suggested source structure
 
@@ -49,6 +49,11 @@ src/
   assets/
   components/
     common/
+      EmptyState.jsx
+      ErrorState.jsx
+      LazyRouteBoundary.jsx            # Phase 8 route/chart error boundary
+      LoadingState.jsx
+      lazyRouteError.js                # Phase 8
     layout/
     habits/
     calendar/
@@ -105,6 +110,9 @@ src/
     shared/
       dayAggregateStyles.js            # Phase 7 shared day-aggregate style/icon map
     stats/                             # Phase 7–8 (pure streak, day aggregate, weekly overview & analytics calculations)
+      analyticsChartData.js            # Phase 8
+      analyticsStats.js                # Phase 8
+      analyticsView.js                 # Phase 8
       dayAggregate.js
       habitStats.js
       weekOverview.js
@@ -127,8 +135,23 @@ src/
       components/
         ChallengeCard.jsx              # Phase 7
         ChallengeForm.jsx              # Phase 7
-    analytics/                         # Phase 8 (lazy-loaded AnalyticsPage, failed-chunk error boundary, summary cards, tables & Recharts views rendering stats outputs)
+    analytics/                         # Phase 8 (lazy-loaded AnalyticsPage, summary cards, tables & lazy Recharts views)
       AnalyticsPage.jsx
+      components/
+        AnalyticsCharts.jsx
+        AnalyticsRangeSelector.jsx
+        AnalyticsSummarySection.jsx
+        NumericTrendsSection.jsx
+        PerHabitRatesTable.jsx
+        WeekdayPatternTable.jsx
+        WeeklyTrendTable.jsx
+        charts/
+          ChartFigure.jsx
+          ChartTooltip.jsx
+          NumericTrendChart.jsx
+          PerHabitChart.jsx
+          WeekdayPatternChart.jsx
+          WeeklyTrendChart.jsx
     settings/
       SettingsPage.jsx
   context/
@@ -225,8 +248,8 @@ Current application routes: `/sign-in` (outside `AppShell`), `/` (Dashboard), `/
 ## 4e. Analytics contract (Phase 8)
 
 - **Data source:** Analytics reuses the single-load `dailyLogs` session cache (`DailyLogsProvider`) and loaded `habits` (`HabitsProvider`) from Phase 7. It performs zero additional Firestore reads and stores no aggregate documents.
-- **Pure computation:** All Analytics series and summaries live in pure, unit-tested functions in `src/features/stats/` covering `7 days`, `30 days`, `90 days`, and `All time` (with each habit's range clamped to start no earlier than `habit.startDate`), evaluating scheduled eligible closed days only (excluding not-scheduled days, `archivePeriods`, future dates, and still-pending `todayKey`), producing overall completion trend (Monday-first weekly buckets), per-habit completion rate, weekday pattern, numeric target value trend, and `< 7 days` `"not enough data yet"` detection.
-- **UI & bundle boundary:** The Analytics route (`/analytics`) is lazy-loaded, with an error boundary for a failed chunk load. The bundle size is measured before and after adding the chart library (`recharts`). Chart components under `src/features/analytics/` only render pure stats outputs; each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
+- **Pure computation:** All Analytics series and summaries live in pure, unit-tested, React-free and Firebase-free functions in `src/features/stats/` (`analyticsStats.js` via single-pass `computeAnalyticsReport`, plus `analyticsView.js` and `analyticsChartData.js`) covering `7 days`, `30 days`, `90 days` (`[todayKey - N, todayKey - 1]`), and `All time` (clamped to the earliest eligible closed date and each habit's `startDate`..`endDate`). Analytics always excludes `todayKey` (even if completed today), not-scheduled days, `archivePeriods`, and future dates; checks `hasEnoughData` (`closedDaysInRange >= 7 && eligibleCount > 0`) to gate overall summary and charts while keeping the per-habit completion table visible (active habits plus archived habits with eligible closed days in range, showing `"—"` in archived streak columns); emits Monday-first weekly buckets only when they contain closed days; and tracks per-`(habit, targetUnit)` numeric trends over at most the latest `90` closed days for days whose effective version is `'numeric'` and whose saved log has a non-null value.
+- **UI & bundle boundary:** The `/analytics` route (`AnalyticsPage.jsx`) is lazy-loaded inside `LazyRouteBoundary` (resetting on route change, keeping `AppShell` visible), and `AnalyticsCharts.jsx` / `NumericTrendChart.jsx` load lazily behind their own chart boundary (`"Charts couldn't load. The data tables below still work."`), keeping `recharts` out of both the main bundle and `AnalyticsPage` chunk (the shared Recharts core splits into the `ChartTooltip-*.js` chunk). Chart components under `src/features/analytics/` render pure outputs (`<figure>` + visible plain-language summary + decorative `aria-hidden` SVG with `accessibilityLayer={false}` + `"Jump to the data table"` anchor targeting the paired scroll-region table), use CSS semantic tokens and patterns/markers so meaning never depends on color alone, and follow display conventions capping the Weekly bar chart to the latest `26` weeks (the table lists all weeks) and showing inline bar value labels only when a chart has `12` or fewer bars.
 
 ## 5. Firebase configuration
 

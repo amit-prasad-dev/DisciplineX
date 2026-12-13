@@ -83,14 +83,16 @@ Habit deletion should not erase historical logs. Prefer archive/soft-delete beha
 
 ### 5.7 Analytics
 - Calculate all analytics purely from the shared single-load `dailyLogs` session cache and loaded `habits` in `src/features/stats` (no extra Firestore reads and no stored aggregates); chart components only render pure outputs.
-- Support reporting ranges of `7 days`, `30 days`, `90 days`, and `All time` (with each habit's window starting no earlier than its own `startDate`).
-- Count scheduled eligible closed days only (`Completion rate` excludes not-scheduled days, `archivePeriods`, future dates, and a still-pending `todayKey`).
+- Support reporting ranges of `7 days`, `30 days`, `90 days` (`N` closed days `[todayKey - N, todayKey - 1]` ending yesterday, clamped to the earliest eligible closed date), and `All time` (starting at the earliest eligible closed date, with each habit's window starting no earlier than its own `startDate`).
+- Count scheduled eligible closed days only (`date < todayKey`; `todayKey` is always excluded from all analytics metrics even when completed today, alongside not-scheduled days, `archivePeriods`, and future dates).
+- Include every active habit in the per-habit completion table (with archived habits included when they have at least one eligible closed day in the range, and archived-habit streak columns shown as `"—"`), ungated by the 7-day overall threshold.
+- Gate the overall completion rate summary and charts with `hasEnoughData` (requiring at least `7` closed calendar days in the clamped range AND `eligibleCount > 0`), showing `"Not enough data yet"` instead of a chart when unmet.
 - Render four MVP charts using Recharts on the lazy-loaded `/analytics` route with an error boundary for a failed chunk load (bundle size measured before and after adding the chart library):
-  - Overall completion trend (Monday-first weekly buckets).
+  - Overall completion trend (Monday-first weekly buckets; emitting only weeks containing at least one closed day in the range, labeling partial clamped/current weeks).
   - Per-habit completion rate.
   - Weekday pattern.
-  - Numeric value trend for habits with a numeric target.
-- Show `"Not enough data yet"` instead of a chart when fewer than 7 days of data exist; each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
+  - Numeric value trend per `(habit, targetUnit)` for days whose effective version has `targetType === 'numeric'` and a saved non-null numeric log (missing logs omitted, partial logs included), limited to at most the last `90` closed days.
+- Pair each chart with a data table, use theme-aware colors, and never let meaning depend on color alone.
 - Keep heatmap, export, and sharing out of MVP scope (Calendar covers the day-grid history).
 
 ### 5.8 Theme and settings

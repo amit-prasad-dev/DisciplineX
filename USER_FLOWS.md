@@ -51,8 +51,8 @@ Future navigation items (Study, Fitness, Journal) should be added only when thos
 
 1. User opens **Analytics** (`/analytics`, lazy-loaded with an error boundary for a failed chunk load; bundle size measured before and after adding the chart library).
 2. Analytics reuses the single-load `dailyLogs` session cache and loaded `habits` with no extra Firestore reads.
-3. User chooses a reporting range (`7 days`, `30 days`, `90 days`, or `All time`; each habit starts no earlier than its own `startDate`).
-4. When fewer than 7 days of data exist, Analytics displays a neutral `"Not enough data yet"` message instead of a chart; otherwise it displays the four MVP charts (overall Monday-first weekly completion trend, per-habit completion rate over scheduled eligible closed days excluding archived periods and a still-pending `todayKey`, weekday pattern, and numeric value trend for numeric-target habits), where each chart is paired with a data table, colors are theme-aware, and meaning never depends on color alone.
+3. User chooses a reporting range (`7 days`, `30 days`, `90 days` ending yesterday, or `All time`; each habit starts no earlier than its own `startDate`, and `todayKey` is excluded until it closes).
+4. When fewer than 7 closed days (or zero eligible opportunities) exist in the clamped range, Analytics displays a neutral `"Not enough data yet"` message for the overall rate, weekly trend, and charts while still showing the Per-habit completion table (with archived habits' streaks shown as `"—"`). Otherwise it renders the four MVP charts (overall Monday-first weekly completion trend omitting open weeks with zero closed days and labeling partial current weeks `(so far)`, per-habit completion rate over scheduled eligible closed days excluding archived periods, weekday pattern, and collapsible `<details>` numeric value trends per habit and unit limited to the last `90` closed days), each paired with a `"Jump to the data table"` link and data table using theme-aware colors where meaning never depends on color alone.
 
 ## Flow 6: Change theme
 

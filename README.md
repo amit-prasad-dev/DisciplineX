@@ -21,7 +21,7 @@ DisciplineX is a personal productivity and habit-tracking web application. The f
 - Lucide React
 - Vitest (unit testing)
 - oxlint (linting)
-- Recharts (when analytics are implemented)
+- Recharts (`^3.11.3`, lazy-loaded on `/analytics`)
 - Firebase Authentication (Google sign-in)
 - Cloud Firestore
 - Firebase Hosting (deployment stage)
@@ -47,7 +47,7 @@ DisciplineX is a personal productivity and habit-tracking web application. The f
 
 ## Getting started
 
-Phases 1–7 are implemented (the React/Vite foundation, Google authentication, Cloud Firestore persistence for `profile/main`, `habits`, `dailyLogs` loaded once per session into a shared cache, and `challenges` with schema-validating and delete-denying Security Rules, Daily Tracker at `/daily-tracker`, view-only Calendar at `/calendar`, Challenges at `/challenges` and `/challenges/new`, real read-only Dashboard cards, and read-only Settings time zone; confirming the Console Rules tab matches local `firestore.rules` and Phase 7 manual browser checks remain pending). **Phase 8 (Analytics) is now in progress**: Step 8.0 architectural and product decisions are recorded in the docs ahead of Steps 8.1–8.4, while Phase 9 future modules remain scheduled after Analytics.
+Phases 1–8 are implemented (the React/Vite foundation, Google authentication, Cloud Firestore persistence for `profile/main`, `habits`, `dailyLogs` loaded once per session into a shared cache, and `challenges` with schema-validating and delete-denying Security Rules, Daily Tracker at `/daily-tracker`, view-only Calendar at `/calendar`, Challenges at `/challenges` and `/challenges/new`, real read-only Dashboard cards, read-only Settings time zone, and lazy-loaded `/analytics` with pure stats helpers, data tables, and paired Recharts visualizations; confirming the Console Rules tab matches local `firestore.rules` and Phase 7–8 manual browser checks remain pending). Phase 9 future modules remain optional ahead of Phase 10 hardening and deployment.
 
 ```bash
 npm install

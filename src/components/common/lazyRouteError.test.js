@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import LazyRouteBoundary from './LazyRouteBoundary.jsx'
 import {
   getLazyRouteErrorMessage,
   LAZY_ROUTE_ERROR_MESSAGE,
@@ -37,6 +38,32 @@ describe('lazyRouteError', () => {
       title: 'Charts unavailable',
       message: "Charts couldn't load. The data tables below still work.",
       showReload: false,
+    })
+  })
+
+  it('resets error state in LazyRouteBoundary.getDerivedStateFromProps only when resetKey changes', () => {
+    const errorState = {
+      hasError: true,
+      error: new Error('chunk failed'),
+      prevResetKey: '/analytics',
+    }
+
+    expect(
+      LazyRouteBoundary.getDerivedStateFromProps(
+        { resetKey: '/analytics' },
+        errorState,
+      ),
+    ).toBeNull()
+
+    expect(
+      LazyRouteBoundary.getDerivedStateFromProps(
+        { resetKey: '/habits' },
+        errorState,
+      ),
+    ).toEqual({
+      hasError: false,
+      error: null,
+      prevResetKey: '/habits',
     })
   })
 })

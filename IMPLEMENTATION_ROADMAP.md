@@ -82,7 +82,7 @@ Build and verify one phase at a time. Do not ask an AI coding agent to implement
 
 **Phase 7 close-out status:** Automated verification (`npm run lint`, `npm test`, `npm run check:rules`, `npm run test:rules`, `npm run build` + `dist/` no-gRPC check) has been completed on the Phase 7 codebase, while confirming the Console Rules tab matches the local `firestore.rules` (last deployed at Steps 7.1 and 7.5; no rules change since) and Section 5 manual UI/network browser checks in [TESTING_STRATEGY.md](TESTING_STRATEGY.md) remain pending before Phase 7 can be considered verified in production.
 
-## Phase 8 — Analytics (In progress)
+## Phase 8 — Analytics (implemented; manual verification pending)
 - Step 8.0: Record decisions in docs.
 - Step 8.1: Pure analytics functions with tests, no UI.
 - Step 8.2: Lazy-loaded Analytics route and page with summary cards and tables (no chart library yet), plus an error boundary for a failed chunk load.
@@ -90,6 +90,8 @@ Build and verify one phase at a time. Do not ask an AI coding agent to implement
 - Step 8.4: Close-out.
 
 **Exit criteria:** Pure analytics functions in `src/features/stats/` are unit-tested and reconcile with the shared single-load `dailyLogs` cache (zero new Firestore reads, no stored aggregates); `/analytics` is lazy-loaded with an error boundary for a failed chunk load and bundle size is measured before and after adding the chart library; each chart is paired with a data table using theme-aware colors where meaning never depends on color alone, and fewer than 7 days of data shows `"Not enough data yet"` instead of a chart.
+
+**Phase 8 close-out status:** Automated verification (`npm run lint`, `npm test`, `npm run check:rules`, `npm run test:rules`, `npm run build` + `dist/` no-gRPC/no-`websocket-driver`/chunk checks) has been completed on the Phase 8 codebase, while browser/visual manual checks in [TESTING_STRATEGY.md](TESTING_STRATEGY.md) Section 5 remain pending before Phase 8 can be considered verified in production.
 
 ## Phase 9 — Future modules
 - Study tracker.
