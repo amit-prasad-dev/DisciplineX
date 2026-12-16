@@ -16,8 +16,10 @@ import {
   formatProgressCounts,
   formatProgressLine,
   formatSuccessRule,
+  getChallengeActions,
   getExtensionLimits,
   getLinkedHabitNames,
+  shouldWarnAboutReevaluation,
   summarizeExtensions,
 } from '../challengeView.js'
 
@@ -89,9 +91,17 @@ export default function ChallengeCard({
     LIFECYCLE_BADGE_CLASSES[progress.lifecycle] ??
     LIFECYCLE_BADGE_CLASSES[CHALLENGE_LIFECYCLE_STATES.UPCOMING]
 
-  const isActiveLifecycle =
-    progress.lifecycle === CHALLENGE_LIFECYCLE_STATES.UPCOMING ||
-    progress.lifecycle === CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS
+  const { canExtend, canAbandon } = getChallengeActions({
+    challenge,
+    lifecycle: progress.lifecycle,
+  })
+  const showReevaluationWarning = shouldWarnAboutReevaluation({
+    challenge,
+    lifecycle: progress.lifecycle,
+  })
+  const showExtendButton =
+    canExtend && extensionLimits.canExtend && !isExtendOpen
+  const showAbandonButton = canAbandon && !isAbandonOpen
 
   const titleId = `challenge-title-${challenge.id}`
   const extendInputId = `challenge-extend-date-${challenge.id}`
@@ -234,44 +244,52 @@ export default function ChallengeCard({
         ) : null}
       </div>
 
-      {isActiveLifecycle ? (
+      {canExtend || canAbandon ? (
         <div className="space-y-3 border-t border-border pt-3">
-          {!extensionLimits.canExtend ? (
+          {canExtend && !extensionLimits.canExtend ? (
             <p className="text-xs text-text-muted">
               This challenge has reached the maximum length.
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {extensionLimits.canExtend && !isExtendOpen ? (
-              <button
-                type="button"
-                disabled={isDisabled}
-                onClick={handleOpenExtend}
-                className="inline-flex min-h-11 items-center rounded-md border border-border bg-surface-subtle px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
-              >
-                Extend
-              </button>
-            ) : null}
+          {showExtendButton || showAbandonButton ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {showExtendButton ? (
+                <button
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={handleOpenExtend}
+                  className="inline-flex min-h-11 items-center rounded-md border border-border bg-surface-subtle px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+                >
+                  Extend
+                </button>
+              ) : null}
 
-            {!isAbandonOpen ? (
-              <button
-                type="button"
-                disabled={isDisabled}
-                onClick={handleOpenAbandon}
-                className="inline-flex min-h-11 items-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
-              >
-                Abandon
-              </button>
-            ) : null}
-          </div>
+              {showAbandonButton ? (
+                <button
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={handleOpenAbandon}
+                  className="inline-flex min-h-11 items-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+                >
+                  Abandon
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
-          {extensionLimits.canExtend && isExtendOpen ? (
+          {canExtend && extensionLimits.canExtend && isExtendOpen ? (
             <form
               onSubmit={handleExtendSubmit}
               noValidate
               className="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
             >
+              {showReevaluationWarning ? (
+                <p className="text-xs text-text-muted">
+                  Extending a finished challenge re-evaluates its result over the
+                  longer period.
+                </p>
+              ) : null}
               <div>
                 <label
                   htmlFor={extendInputId}
@@ -326,7 +344,7 @@ export default function ChallengeCard({
             </form>
           ) : null}
 
-          {isAbandonOpen ? (
+          {canAbandon && isAbandonOpen ? (
             <div className="space-y-3 rounded-md border border-border bg-surface-subtle p-4">
               <p className="text-sm font-medium text-text">
                 Abandoning can&apos;t be undone.

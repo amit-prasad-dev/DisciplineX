@@ -94,5 +94,5 @@ The format follows:
     - Archiving on `todayKey` excludes `todayKey` from statistics even if already logged today, and legacy pre-Phase-7 archived habits lack `archivePeriods`.
     - Revisit full `dailyLogs` session loading around `~5,000` logs and verify real Firestore read usage against Spark limits in Phase 10.
     - Test data lives in the real Firestore database and can only be removed through the Firebase Console.
-    - **OPEN follow-up:** `ChallengeCard.jsx` still hides `Extend` after `endDate` closes (`isActiveLifecycle` checks `upcoming || inProgress`), whereas updated docs specify showing `Extend` on ended, non-abandoned challenges (`status === 'active'`); fix in a separate step before or during Phase 10.
+    - **Step 8.5 follow-up fix:** Fixed `ChallengeCard.jsx` (adding `getChallengeActions` and `shouldWarnAboutReevaluation` in `challengeView.js`) so ended non-abandoned challenges (`succeeded`, `notSucceeded`, `noEligibleDays`) offer `Extend` up to `730` days with the re-evaluation note, while `Abandon` is offered only for `upcoming` and `inProgress` challenges and abandoned challenges show neither.
     - **Outstanding manual gate:** Phase 7–8 manual UI/network/theme/accessibility browser checks and confirming the live Firebase Console Rules tab matches local `firestore.rules` remain pending.

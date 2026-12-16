@@ -5,17 +5,25 @@ import { addDaysToDateKey } from '../../utils/date.js'
 import { archiveHabit, createHabit } from '../habits/habitOperations.js'
 import {
   CHALLENGE_LIFECYCLE_STATES,
+  CHALLENGE_STATUSES,
   MAX_TOTAL_DURATION,
 } from './challengeConstants.js'
-import { createChallenge, extendChallenge } from './challengeOperations.js'
+import {
+  abandonChallenge,
+  createChallenge,
+  deriveChallengeProgress,
+  extendChallenge,
+} from './challengeOperations.js'
 import {
   LIFECYCLE_ICON_KEYS,
   LIFECYCLE_LABELS,
   formatProgressCounts,
   formatProgressLine,
   formatSuccessRule,
+  getChallengeActions,
   getExtensionLimits,
   getLinkedHabitNames,
+  shouldWarnAboutReevaluation,
   summarizeExtensions,
   toCreateChallengeInput,
 } from './challengeView.js'
@@ -289,6 +297,177 @@ describe('challengeView', () => {
     ).challenge
     expect(summarizeExtensions(c2)).toBe(
       'Extended 2 times · Last extended 20 Nov 2026 → 30 Nov 2026',
+    )
+  })
+
+  it('derives Extend and Abandon permissions across every status and lifecycle combination', () => {
+    const active = makeChallenge()
+    const abandoned = abandonChallenge(active, {
+      now: '2026-11-02T08:00:00.000Z',
+    }).challenge
+
+    expect(
+      getChallengeActions({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.UPCOMING,
+      }),
+    ).toEqual({ canExtend: true, canAbandon: true })
+
+    expect(
+      getChallengeActions({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS,
+      }),
+    ).toEqual({ canExtend: true, canAbandon: true })
+
+    for (const finishedLifecycle of [
+      CHALLENGE_LIFECYCLE_STATES.SUCCEEDED,
+      CHALLENGE_LIFECYCLE_STATES.NOT_SUCCEEDED,
+      CHALLENGE_LIFECYCLE_STATES.NO_ELIGIBLE_DAYS,
+    ]) {
+      expect(
+        getChallengeActions({
+          challenge: active,
+          lifecycle: finishedLifecycle,
+        }),
+      ).toEqual({ canExtend: true, canAbandon: false })
+    }
+
+    expect(() =>
+      getChallengeActions({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.ABANDONED,
+      }),
+    ).toThrow(/inconsistent/i)
+
+    // Authoritative abandoned status always hides both actions regardless of lifecycle
+    for (const lifecycle of Object.values(CHALLENGE_LIFECYCLE_STATES)) {
+      expect(
+        getChallengeActions({ challenge: abandoned, lifecycle }),
+      ).toEqual({ canExtend: false, canAbandon: false })
+    }
+
+    expect(() =>
+      getChallengeActions({
+        challenge: { ...active, status: 'unknown' },
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS,
+      }),
+    ).toThrow()
+    expect(() =>
+      getChallengeActions({ challenge: active, lifecycle: 'unknown' }),
+    ).toThrow()
+  })
+
+  it('warns about re-evaluation only when extending a finished active challenge', () => {
+    const active = makeChallenge()
+    const abandoned = abandonChallenge(active, {
+      now: '2026-11-02T08:00:00.000Z',
+    }).challenge
+
+    expect(
+      shouldWarnAboutReevaluation({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.UPCOMING,
+      }),
+    ).toBe(false)
+    expect(
+      shouldWarnAboutReevaluation({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS,
+      }),
+    ).toBe(false)
+
+    for (const finishedLifecycle of [
+      CHALLENGE_LIFECYCLE_STATES.SUCCEEDED,
+      CHALLENGE_LIFECYCLE_STATES.NOT_SUCCEEDED,
+      CHALLENGE_LIFECYCLE_STATES.NO_ELIGIBLE_DAYS,
+    ]) {
+      expect(
+        shouldWarnAboutReevaluation({
+          challenge: active,
+          lifecycle: finishedLifecycle,
+        }),
+      ).toBe(true)
+    }
+
+    expect(() =>
+      shouldWarnAboutReevaluation({
+        challenge: active,
+        lifecycle: CHALLENGE_LIFECYCLE_STATES.ABANDONED,
+      }),
+    ).toThrow(/inconsistent/i)
+
+    for (const lifecycle of Object.values(CHALLENGE_LIFECYCLE_STATES)) {
+      expect(
+        shouldWarnAboutReevaluation({ challenge: abandoned, lifecycle }),
+      ).toBe(false)
+    }
+  })
+
+  it('offers Extend (with getExtensionLimits bounds) for finished active challenges under 730 days and uses getExtensionLimits for date min/max in ChallengeCard', () => {
+    const h1 = makeHabit({ id: 'h1', name: 'Run' })
+    const challenge = makeChallenge({
+      startDate: '2026-11-01',
+      durationDays: 10,
+    })
+
+    // In-progress challenge (endDate 2026-11-10, todayKey 2026-11-05)
+    const inProgress = deriveChallengeProgress({
+      challenge,
+      habits: [h1],
+      logsByDate: {},
+      todayKey: '2026-11-05',
+    })
+    expect(inProgress.lifecycle).toBe(CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS)
+    const inProgressLimits = getExtensionLimits(challenge)
+    expect(inProgressLimits).toEqual({
+      min: '2026-11-11',
+      max: addDaysToDateKey('2026-11-01', MAX_TOTAL_DURATION - 1),
+      canExtend: true,
+    })
+    expect(
+      getChallengeActions({
+        challenge,
+        lifecycle: inProgress.lifecycle,
+      }),
+    ).toEqual({ canExtend: true, canAbandon: true })
+
+    // Finished challenge (endDate 2026-11-10, todayKey 2026-11-15) under 730 days
+    const finished = deriveChallengeProgress({
+      challenge,
+      habits: [h1],
+      logsByDate: {},
+      todayKey: '2026-11-15',
+    })
+    expect(finished.lifecycle).toBe(CHALLENGE_LIFECYCLE_STATES.NOT_SUCCEEDED)
+    expect(challenge.status).toBe(CHALLENGE_STATUSES.ACTIVE)
+    const finishedLimits = getExtensionLimits(challenge)
+    expect(finishedLimits).toEqual(inProgressLimits)
+    expect(
+      getChallengeActions({
+        challenge,
+        lifecycle: finished.lifecycle,
+      }),
+    ).toEqual({ canExtend: true, canAbandon: false })
+    expect(
+      shouldWarnAboutReevaluation({
+        challenge,
+        lifecycle: finished.lifecycle,
+      }),
+    ).toBe(true)
+
+    // Verify ChallengeCard reads extend input min/max directly from getExtensionLimits
+    const cardSource = readFileSync(
+      path.resolve(
+        process.cwd(),
+        'src/features/challenges/components/ChallengeCard.jsx',
+      ),
+      'utf8',
+    )
+    expect(cardSource).toMatch(/min=\{extensionLimits\.min\}/)
+    expect(cardSource).toMatch(/max=\{extensionLimits\.max\}/)
+    expect(cardSource).toContain(
+      'Extending a finished challenge re-evaluates its result over the',
     )
   })
 })

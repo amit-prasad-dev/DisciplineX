@@ -5,9 +5,35 @@ import { isPlainObject } from '../habits/habitValidation.js'
 import { formatCompletionRate } from '../stats/habitStats.js'
 import {
   CHALLENGE_LIFECYCLE_STATES,
+  CHALLENGE_STATUSES,
   MAX_TOTAL_DURATION,
   SUCCESS_RULE_TYPES,
 } from './challengeConstants.js'
+
+const VALID_CHALLENGE_STATUSES = new Set(Object.values(CHALLENGE_STATUSES))
+const VALID_LIFECYCLE_STATES = new Set(Object.values(CHALLENGE_LIFECYCLE_STATES))
+const FINISHED_ACTIVE_LIFECYCLES = new Set([
+  CHALLENGE_LIFECYCLE_STATES.SUCCEEDED,
+  CHALLENGE_LIFECYCLE_STATES.NOT_SUCCEEDED,
+  CHALLENGE_LIFECYCLE_STATES.NO_ELIGIBLE_DAYS,
+])
+
+function assertChallengeLifecycleInputs({ challenge, lifecycle } = {}, fnName) {
+  if (!isPlainObject(challenge) || !VALID_CHALLENGE_STATUSES.has(challenge.status)) {
+    throw new Error(`${fnName} requires a challenge with a valid status.`)
+  }
+  if (!VALID_LIFECYCLE_STATES.has(lifecycle)) {
+    throw new Error(`${fnName} requires a valid challenge lifecycle state.`)
+  }
+  if (
+    challenge.status === CHALLENGE_STATUSES.ACTIVE &&
+    lifecycle === CHALLENGE_LIFECYCLE_STATES.ABANDONED
+  ) {
+    throw new Error(
+      `${fnName} received an inconsistent active challenge with abandoned lifecycle.`,
+    )
+  }
+}
 
 export const LIFECYCLE_LABELS = Object.freeze({
   [CHALLENGE_LIFECYCLE_STATES.UPCOMING]: 'Upcoming',
@@ -223,4 +249,39 @@ export function summarizeExtensions(challenge) {
   const last = challenge.extensionHistory[count - 1]
   const countText = count === 1 ? 'Extended 1 time' : `Extended ${count} times`
   return `${countText} · Last extended ${formatDateKeyForDisplay(last.previousEndDate)} → ${formatDateKeyForDisplay(last.newEndDate)}`
+}
+
+/**
+ * Determine card-level Extend and Abandon permissions from authoritative
+ * stored status plus derived lifecycle state.
+ */
+export function getChallengeActions({ challenge, lifecycle } = {}) {
+  assertChallengeLifecycleInputs({ challenge, lifecycle }, 'getChallengeActions')
+
+  if (challenge.status === CHALLENGE_STATUSES.ABANDONED) {
+    return { canExtend: false, canAbandon: false }
+  }
+
+  return {
+    canExtend: true,
+    canAbandon:
+      lifecycle === CHALLENGE_LIFECYCLE_STATES.UPCOMING ||
+      lifecycle === CHALLENGE_LIFECYCLE_STATES.IN_PROGRESS,
+  }
+}
+
+/**
+ * Report whether extending an active challenge will re-evaluate an already
+ * finished lifecycle outcome over the longer window.
+ */
+export function shouldWarnAboutReevaluation({ challenge, lifecycle } = {}) {
+  assertChallengeLifecycleInputs(
+    { challenge, lifecycle },
+    'shouldWarnAboutReevaluation',
+  )
+
+  return (
+    challenge.status === CHALLENGE_STATUSES.ACTIVE &&
+    FINISHED_ACTIVE_LIFECYCLES.has(lifecycle)
+  )
 }
